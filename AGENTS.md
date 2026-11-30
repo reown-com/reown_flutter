@@ -121,7 +121,7 @@ Wallet implementation:
 
 #### reown_appkit
 Full-featured UI toolkit:
-- Coinbase Wallet SDK integration
+- Third-party wallet connectors (Phantom, Solflare) and Magic email wallet
 - WebView support for WalletConnect
 - QR code generation (`qr_flutter_wc`)
 - Comprehensive modal components

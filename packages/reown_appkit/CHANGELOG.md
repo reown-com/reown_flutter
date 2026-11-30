@@ -1,3 +1,41 @@
+## 2.0.0
+
+### Breaking changes
+
+- **Removed Coinbase Wallet support (`coinbase_wallet_sdk`).** The Coinbase Wallet Mobile SDK is no longer maintained ([coinbase/wallet-mobile-sdk#10](https://github.com/coinbase/wallet-mobile-sdk/issues/10), [#13](https://github.com/coinbase/wallet-mobile-sdk/issues/13)), ships only through CocoaPods (read-only from December 2, 2026) and no longer builds with Android Gradle Plugin 9. Coinbase Wallet doesn't support WalletConnect, so it's no longer listed in the modal (all wallets, search, installed, featured, included and recent wallets). Users with a stored Coinbase Wallet session are disconnected on update (`onModalDisconnect` is emitted).
+- Removed `coinbaseData` from the `ReownAppKitModalSession` constructor and `copyWith`, and `getCoinbaseWalletObject()` from `IExplorerService`.
+- Deprecated `ReownAppKitModalConnector.coinbase`, `ReownAppKitModalConnector.isCoinbase` and `ReownAppKitModalWalletInfo.isCoinbase`. They're never used and always `false`, and will be removed in 3.0.0.
+- `onModalError` no longer emits `Coinbase Wallet Error`.
+
+### Migration
+
+**iOS (required, otherwise the app won't compile):** in `ios/Runner/AppDelegate.swift`, remove `import CoinbaseWalletSDK` and every `CoinbaseWalletSDK` call (`CoinbaseWalletSDK.isConfigured`, `CoinbaseWalletSDK.shared.handleResponse(url)`), in `application(_:open:options:)`, `application(_:continue:restorationHandler:)` or your scene delegate:
+
+```diff
+ import UIKit
+ import Flutter
+-import CoinbaseWalletSDK
+
+ override func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey : Any] = [:]) -> Bool {
+-    if #available(iOS 13.0, *) {
+-        if (CoinbaseWalletSDK.isConfigured == true) {
+-            if (try? CoinbaseWalletSDK.shared.handleResponse(url)) == true {
+-                return true
+-            }
+-        }
+-    }
+     return super.application(app, open: url, options: options)
+ }
+```
+
+Then run `pod install` in `ios/`, or move the app to Swift Package Manager.
+
+**Optional cleanup:**
+
+- `ios/Runner/Info.plist`: remove `cbwallet` from `LSApplicationQueriesSchemes`.
+- `android/build.gradle`: remove any `coinbase_wallet_sdk` workaround (e.g. the AGP 9 `compileSdkVersion` patch).
+- Remove the Coinbase Wallet ID (`fd20dc426fb37566d803205b19bbc1d4096b248ac04548e3cfb6b3a38bd033aa`) from `featuredWalletIds` / `includedWalletIds`. It's ignored now.
+
 ## 1.9.1
 
 - Dependency updates (`reown_core` 1.5.2, `reown_sign` 1.4.2): verify context fixes for link mode and Verify v2 attestation validation.

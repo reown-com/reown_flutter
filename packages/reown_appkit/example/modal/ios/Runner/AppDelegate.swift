@@ -1,6 +1,5 @@
 import UIKit
 import Flutter
-import CoinbaseWalletSDK
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -49,15 +48,7 @@ import CoinbaseWalletSDK
     }
 
     func handleLink(_ url: URL) -> Bool {
-        if handleCoinbaseResponse(url) {
-            return true
-        }
         return linkStreamHandler.handleLink(url.absoluteString)
-    }
-
-    func handleCoinbaseResponse(_ url: URL) -> Bool {
-        guard CoinbaseWalletSDK.isConfigured == true else { return false }
-        return (try? CoinbaseWalletSDK.shared.handleResponse(url)) == true
     }
 
     func handleIncomingUniversalLink(userActivity: NSUserActivity) {
@@ -96,9 +87,6 @@ class DeepLinkSceneHandler: NSObject, FlutterSceneLifeCycleDelegate {
     }
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) -> Bool {
-        if let url = userActivity.webpageURL, appDelegate.handleCoinbaseResponse(url) {
-            return true
-        }
         guard userActivity.activityType == NSUserActivityTypeBrowsingWeb else { return false }
         appDelegate.handleIncomingUniversalLink(userActivity: userActivity)
         return true
