@@ -43,6 +43,30 @@ Future<void> _storeRecentWallet(
   });
 }
 
+Future<void> _storeCachedList(
+  IReownCore core,
+  String key,
+  List<ReownAppKitModalWalletInfo> wallets,
+) async {
+  // Same format as ExplorerStorage.storeData (keyed by reown_core's version)
+  final timestamp = DateTime.now().millisecondsSinceEpoch;
+  await core.storage.set('$packageVersion//$key', {
+    '$timestamp': jsonEncode(wallets.map((e) => e.toJson()).toList()),
+  });
+}
+
+http.Client _emptyListingsClient() => MockClient(
+  (_) async => http.Response(
+    jsonEncode({
+      'count': 0,
+      'nextPage': null,
+      'previousPage': null,
+      'data': [],
+    }),
+    200,
+  ),
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -88,6 +112,29 @@ void main() {
         expect(requestedUri!.queryParameters['exclude'], contains(_coinbaseId));
       },
     );
+  });
+
+  group('cached lists', () {
+    test('cached installed and featured lists drop Coinbase', () async {
+      final core = await _core();
+      for (final key in ['installedWallets', 'featuredWallets']) {
+        await _storeCachedList(core, key, [
+          _walletInfo(_coinbaseId, 'Coinbase'),
+          _walletInfo(_metamaskId, 'MetaMask'),
+        ]);
+      }
+      final explorer = ExplorerService(
+        core: core,
+        referer: 'test',
+        httpClient: _emptyListingsClient(),
+      );
+
+      await explorer.loadInitialWallets();
+
+      final ids = explorer.listings.value.map((e) => e.listing.id);
+      expect(ids, isNot(contains(_coinbaseId)));
+      expect(ids, contains(_metamaskId));
+    });
   });
 
   group('recent wallet', () {

@@ -212,7 +212,18 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
   }
 
   @visibleForTesting
+  Future<void> loadInitialWallets() => _fetchInitialWallets();
+
+  @visibleForTesting
   Future<void> loadRecentWallet() => _getRecentWalletAndOrder();
+
+  // Lists cached by reown_appkit < 2.0.0 can still hold unsupported wallets
+  List<ReownAppKitModalWalletInfo> _supportedFromCache(List storedData) {
+    return storedData
+        .map((e) => ReownAppKitModalWalletInfo.fromJson(e))
+        .where((e) => !_isUnsupported(e.listing.id))
+        .toList();
+  }
 
   Future<void> _getRecentWalletAndOrder() async {
     ReownAppKitModalWalletInfo? walletInfo;
@@ -306,9 +317,7 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
     final storedData = getStoredDataByUri<List>('installedWallets', _core);
     if (storedData != null) {
       _core.logger.d('[$runtimeType] serving cached installed wallets');
-      return storedData
-          .map((e) => ReownAppKitModalWalletInfo.fromJson(e))
-          .toList();
+      return _supportedFromCache(storedData);
     }
 
     _core.logger.d('[$runtimeType] fetching new installed wallets');
@@ -352,9 +361,7 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
     final storedData = getStoredDataByUri<List>('featuredWallets', _core);
     if (storedData != null) {
       _core.logger.d('[$runtimeType] serving cached featured wallets');
-      return storedData
-          .map((e) => ReownAppKitModalWalletInfo.fromJson(e))
-          .toList();
+      return _supportedFromCache(storedData);
     }
 
     if ((_featuredWalletsParam ?? '').isEmpty) {
