@@ -333,42 +333,20 @@ jobs:
       - name: Refresh CocoaPods specs
         run: pod repo update --silent
 
-      # Wallet: same two-step build as ci_e2e_pay_tests.yml (x86_64 simulator
-      # slice for mobile_scanner/MLKit, see there), without test mode: the
-      # wallet generates a fresh account and personal_sign needs no funds.
-      - name: Prepare wallet iOS artifacts
+      # Wallet: built natively like the dApp (no test mode: the wallet
+      # generates a fresh account and personal_sign needs no funds).
+      - name: Build wallet Runner.app
+        id: build_wallet
         working-directory: packages/reown_walletkit/example
         env:
           PROJECT_ID: ${{ secrets.WALLET_PROJECT_ID }}
         run: |
           flutter pub get
           flutter build ios \
-            --config-only \
             --flavor internal \
             --simulator \
             --debug \
             --dart-define="PROJECT_ID=$PROJECT_ID"
-
-      - name: Install wallet Pods
-        working-directory: packages/reown_walletkit/example/ios
-        run: pod install
-
-      - name: Build wallet Runner.app (unsigned)
-        id: build_wallet
-        working-directory: packages/reown_walletkit/example/ios
-        run: |
-          set -o pipefail && env NSUnbufferedIO=YES \
-            xcodebuild \
-              -workspace Runner.xcworkspace \
-              -scheme internal \
-              -configuration Debug-internal \
-              -sdk iphonesimulator \
-              -destination "generic/platform=iOS Simulator" \
-              -derivedDataPath ../build/ios-ddcache \
-              ARCHS=x86_64 \
-              ONLY_ACTIVE_ARCH=NO \
-              CODE_SIGNING_ALLOWED=NO \
-              build
 
       - name: Build dApp Runner.app
         id: build_dapp
@@ -386,8 +364,8 @@ jobs:
       - name: Install apps on simulators
         run: |
           set -euo pipefail
-          WALLET_APP=$(find packages/reown_walletkit/example/build/ios-ddcache \
-            -name "Runner.app" -path "*/Debug-internal-iphonesimulator/*" | head -1)
+          WALLET_APP=$(find packages/reown_walletkit/example/build/ios \
+            -name "Runner.app" -path "*iphonesimulator*" | head -1)
           DAPP_APP=$(find packages/reown_appkit/example/base/build/ios \
             -name "Runner.app" -path "*iphonesimulator*" | head -1)
           for APP in "$WALLET_APP" "$DAPP_APP"; do
