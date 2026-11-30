@@ -1,7 +1,3 @@
-## 1.5.3
-
-- Removed Flutter tool output that was published by mistake at the package root (`android/local.properties`, `android/.../GeneratedPluginRegistrant.java`, `ios/Flutter/Generated.xcconfig`, `ios/Flutter/flutter_export_environment.sh`, `ios/Flutter/ephemeral/`, `ios/Runner/GeneratedPluginRegistrant.{h,m}`). The package has no native code; no API or behavior change.
-
 ## 1.5.2
 
 - Dependency updates (`reown_core` 1.5.2, `reown_sign` 1.4.2): verify context fixes for link mode and Verify v2 attestation validation.
