@@ -42,6 +42,13 @@ app.*.symbols
 # Obfuscation related
 app.*.map.json
 
+# reown_walletkit is a pure Dart package with no native code: anything under
+# a root android/ or ios/ is Flutter tool output (GeneratedPluginRegistrant,
+# local.properties, Generated.xcconfig, ephemeral/), never source. The
+# example app keeps its own android/ and ios/ under example/.
+/android/
+/ios/
+
 # Android Studio will place build artifacts here
 /android/app/debug
 /android/app/profile

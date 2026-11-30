@@ -2,66 +2,56 @@ import UIKit
 import Flutter
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
 
     private static let EVENTS_CHANNEL = "com.web3modal.flutterExample/events"
     private static let METHODS_CHANNEL = "com.web3modal.flutterExample/methods"
-    
+
     private var eventsChannel: FlutterEventChannel?
     private var methodsChannel: FlutterMethodChannel?
     var initialLink: String?
 
     private let linkStreamHandler = LinkStreamHandler()
+    private lazy var deepLinkSceneHandler = DeepLinkSceneHandler(appDelegate: self)
 
-    override func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        GeneratedPluginRegistrant.register(with: self)
+    // Apps built with the iOS 27 SDK must use the UIScene lifecycle
+    // (UIApplicationSceneManifest in Info.plist), so the Flutter engine is
+    // created by the scene's storyboard and set up here instead of in
+    // application(_:didFinishLaunchingWithOptions:).
+    func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+        GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
 
-        if let window = self.window, let controller = window.rootViewController as? FlutterViewController {
-            eventsChannel = FlutterEventChannel(name: AppDelegate.EVENTS_CHANNEL, binaryMessenger: controller.binaryMessenger)
-            eventsChannel?.setStreamHandler(linkStreamHandler)
-            
-            methodsChannel = FlutterMethodChannel(name: AppDelegate.METHODS_CHANNEL, binaryMessenger: controller.binaryMessenger)
-            methodsChannel?.setMethodCallHandler({ [weak self] (call: FlutterMethodCall, result: FlutterResult) -> Void in
-                if (call.method == "initialLink") {
-                    if let link = self?.initialLink {
-                        let handled = self?.linkStreamHandler.handleLink(link)
-                        if (handled == true) {
-                            self?.initialLink = nil
-                        }
+        let messenger = engineBridge.applicationRegistrar.messenger()
+        eventsChannel = FlutterEventChannel(name: AppDelegate.EVENTS_CHANNEL, binaryMessenger: messenger)
+        eventsChannel?.setStreamHandler(linkStreamHandler)
+        methodsChannel = FlutterMethodChannel(name: AppDelegate.METHODS_CHANNEL, binaryMessenger: messenger)
+        methodsChannel?.setMethodCallHandler({ [weak self] (call: FlutterMethodCall, result: FlutterResult) -> Void in
+            if (call.method == "initialLink") {
+                if let link = self?.initialLink {
+                    let handled = self?.linkStreamHandler.handleLink(link)
+                    if (handled == true) {
+                        self?.initialLink = nil
                     }
                 }
-            })
-        }
-        
-        // Add your deep link handling logic here
-        if let url = launchOptions?[.url] as? URL {
-            self.initialLink = url.absoluteString
-        }
+            }
+        })
 
-        if let userActivityDictionary = launchOptions?[.userActivityDictionary] as? [String: Any],
-           let userActivity = userActivityDictionary["UIApplicationLaunchOptionsUserActivityKey"] as? NSUserActivity,
-           userActivity.activityType == NSUserActivityTypeBrowsingWeb {
-            
-            handleIncomingUniversalLink(userActivity: userActivity)
-        }
-
-        return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+        engineBridge.pluginRegistry
+            .registrar(forPlugin: "DeepLinkSceneHandler")?
+            .addSceneDelegate(deepLinkSceneHandler)
     }
-    
-    override func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey : Any] = [:]) -> Bool {
+
+    // With UIScene, deep links and universal links arrive through the scene
+    // (see DeepLinkSceneHandler), not application(_:open:options:).
+    func handleLaunchLink(_ url: URL) {
+        self.initialLink = url.absoluteString
+    }
+
+    func handleLink(_ url: URL) -> Bool {
         return linkStreamHandler.handleLink(url.absoluteString)
     }
-    
-    override func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
-        if userActivity.activityType == NSUserActivityTypeBrowsingWeb {
-            handleIncomingUniversalLink(userActivity: userActivity)
-            return true
-        }
-        
-        return false
-    }
 
-    private func handleIncomingUniversalLink(userActivity: NSUserActivity) {
+    func handleIncomingUniversalLink(userActivity: NSUserActivity) {
         if let url = userActivity.webpageURL {
             // Handle the URL, navigate to appropriate screen
             print("App launched with Universal Link: \(url.absoluteString)")
@@ -70,6 +60,36 @@ import Flutter
                 self.initialLink = url.absoluteString
             }
         }
+    }
+}
+
+class DeepLinkSceneHandler: NSObject, FlutterSceneLifeCycleDelegate {
+    private unowned let appDelegate: AppDelegate
+
+    init(appDelegate: AppDelegate) {
+        self.appDelegate = appDelegate
+    }
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions?) -> Bool {
+        if let url = connectionOptions?.urlContexts.first?.url {
+            appDelegate.handleLaunchLink(url)
+        }
+        if let userActivity = connectionOptions?.userActivities.first(where: { $0.activityType == NSUserActivityTypeBrowsingWeb }) {
+            appDelegate.handleIncomingUniversalLink(userActivity: userActivity)
+        }
+        // Let other plugins see the connection options too.
+        return false
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) -> Bool {
+        guard let url = URLContexts.first?.url else { return false }
+        return appDelegate.handleLink(url)
+    }
+
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) -> Bool {
+        guard userActivity.activityType == NSUserActivityTypeBrowsingWeb else { return false }
+        appDelegate.handleIncomingUniversalLink(userActivity: userActivity)
+        return true
     }
 }
 
@@ -98,4 +118,3 @@ class LinkStreamHandler: NSObject, FlutterStreamHandler {
         return true
     }
 }
-
