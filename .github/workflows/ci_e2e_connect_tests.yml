@@ -96,7 +96,7 @@ jobs:
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       # Same Gradle/Pub caches as ci_e2e_pay_tests.yml (written only from the
       # default branch).
@@ -328,7 +328,7 @@ jobs:
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       - name: Refresh CocoaPods specs
         run: pod repo update --silent

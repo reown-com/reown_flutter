@@ -97,7 +97,7 @@ jobs:
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       # setup-gradle caches Gradle User Home (dependencies, wrapper, transforms)
       # and cleans out unused entries. It only writes from the default branch
@@ -370,7 +370,7 @@ jobs:
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       - name: Get wallet dependencies
         working-directory: packages/reown_walletkit/example
