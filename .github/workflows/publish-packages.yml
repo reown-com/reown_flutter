@@ -122,7 +122,7 @@ jobs:
         if: github.event.inputs.core == 'true'
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       - name: Install yq
         if: github.event.inputs.core == 'true'
@@ -245,7 +245,7 @@ jobs:
         if: github.event.inputs.sign == 'true'
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       - name: Install yq
         if: github.event.inputs.sign == 'true'
@@ -366,7 +366,7 @@ jobs:
         if: github.event.inputs.appkit == 'true'
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       - name: Install yq
         if: github.event.inputs.appkit == 'true'
@@ -498,7 +498,7 @@ jobs:
         if: github.event.inputs.walletkit == 'true'
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       - name: Install yq
         if: github.event.inputs.walletkit == 'true'
@@ -635,7 +635,7 @@ jobs:
         if: github.event.inputs.yttrium == 'true'
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       - name: Install yq
         if: github.event.inputs.yttrium == 'true'
@@ -726,7 +726,7 @@ jobs:
         if: github.event.inputs.cli == 'true'
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       - name: Install yq
         if: github.event.inputs.cli == 'true'
@@ -817,7 +817,7 @@ jobs:
         if: github.event.inputs.pos == 'true'
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       - name: Install yq
         if: github.event.inputs.pos == 'true'
@@ -908,7 +908,7 @@ jobs:
         if: github.event.inputs.walletconnect_pay == 'true'
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       - name: Install yq
         if: github.event.inputs.walletconnect_pay == 'true'

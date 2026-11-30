@@ -43,6 +43,9 @@
 	<string></string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
+		<!-- iOS 27 only honours the first 25 entries for canOpenURL: keep the sample wallets first. -->
+		<string>wcflutterwallet-internal</string>
+		<string>rn-web3wallet-internal</string>
 		<string>wirexwallet</string>
 		<string>stasis</string>
 		<string>omni</string>
@@ -87,8 +90,6 @@
 		<string>metamask</string>
 		<string>solflare</string>
 		<string>walletapp</string>
-		<string>wcflutterwallet-internal</string>
-		<string>rn-web3wallet-internal</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>

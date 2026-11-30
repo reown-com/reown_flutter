@@ -90,13 +90,13 @@ jobs:
         uses: actions/setup-java@v3
         with:
           distribution: 'zulu'
-          java-version: '17'
+          java-version: '21'
           architecture: x86_64
 
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       # Same Gradle/Pub caches as ci_e2e_pay_tests.yml (written only from the
       # default branch).
@@ -283,7 +283,8 @@ jobs:
       || (github.event_name == 'workflow_dispatch' && github.event.inputs.platform != 'android')
     # The KPI job matches this name (job_pattern) to get a per-platform rate.
     name: E2E Connect - iOS
-    runs-on: macos-latest-xlarge
+    # Xcode 27 is only on GitHub's xcode-27 preview image (actions/runner-images#14404).
+    runs-on: xcode-27-xlarge
     timeout-minutes: 60
     env:
       # Simulators the suite is split across (--shard-split); each gets the
@@ -294,10 +295,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select Xcode 26 (iOS 26 SDK)
-        uses: maxim-lobanov/setup-xcode@v1
+      - name: Select Xcode 27 (iOS 27 SDK)
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: '26'
+          xcode-version: '27'
 
       - name: Install simslim
         env:
@@ -328,47 +329,25 @@ jobs:
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       - name: Refresh CocoaPods specs
         run: pod repo update --silent
 
-      # Wallet: same two-step build as ci_e2e_pay_tests.yml (x86_64 simulator
-      # slice for mobile_scanner/MLKit, see there), without test mode: the
-      # wallet generates a fresh account and personal_sign needs no funds.
-      - name: Prepare wallet iOS artifacts
+      # Wallet: built natively like the dApp (no test mode: the wallet
+      # generates a fresh account and personal_sign needs no funds).
+      - name: Build wallet Runner.app
+        id: build_wallet
         working-directory: packages/reown_walletkit/example
         env:
           PROJECT_ID: ${{ secrets.WALLET_PROJECT_ID }}
         run: |
           flutter pub get
           flutter build ios \
-            --config-only \
             --flavor internal \
             --simulator \
             --debug \
             --dart-define="PROJECT_ID=$PROJECT_ID"
-
-      - name: Install wallet Pods
-        working-directory: packages/reown_walletkit/example/ios
-        run: pod install
-
-      - name: Build wallet Runner.app (unsigned)
-        id: build_wallet
-        working-directory: packages/reown_walletkit/example/ios
-        run: |
-          set -o pipefail && env NSUnbufferedIO=YES \
-            xcodebuild \
-              -workspace Runner.xcworkspace \
-              -scheme internal \
-              -configuration Debug-internal \
-              -sdk iphonesimulator \
-              -destination "generic/platform=iOS Simulator" \
-              -derivedDataPath ../build/ios-ddcache \
-              ARCHS=x86_64 \
-              ONLY_ACTIVE_ARCH=NO \
-              CODE_SIGNING_ALLOWED=NO \
-              build
 
       - name: Build dApp Runner.app
         id: build_dapp
@@ -386,8 +365,8 @@ jobs:
       - name: Install apps on simulators
         run: |
           set -euo pipefail
-          WALLET_APP=$(find packages/reown_walletkit/example/build/ios-ddcache \
-            -name "Runner.app" -path "*/Debug-internal-iphonesimulator/*" | head -1)
+          WALLET_APP=$(find packages/reown_walletkit/example/build/ios \
+            -name "Runner.app" -path "*iphonesimulator*" | head -1)
           DAPP_APP=$(find packages/reown_appkit/example/base/build/ios \
             -name "Runner.app" -path "*iphonesimulator*" | head -1)
           for APP in "$WALLET_APP" "$DAPP_APP"; do
