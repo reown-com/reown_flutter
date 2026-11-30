@@ -1,3 +1,14 @@
+## 1.9.1
+
+- Dependency updates (`reown_core` 1.5.2, `reown_sign` 1.4.2): verify context fixes for link mode and Verify v2 attestation validation.
+- Show the Magic approve page from `ReownAppKitModal` when social login SIWE asks for `personal_sign`, so verification can run without keeping `AppKitModalAccountButton` mounted.
+- Handle Magic Farcaster login requests from `ReownAppKitModal` so `AppKitModalAccountButton` no longer depends on `IMagicService` or `IWidgetStack`.
+- Stamp SIWE `iat` with real UTC instead of labeling local wall-clock time as `Z`.
+
+## 1.9.0
+
+- Stellar TVF support via reown_core 1.5.0 and reown_sign 1.4.0.
+
 ## 1.8.4
 
 - Fixed wallet install detection

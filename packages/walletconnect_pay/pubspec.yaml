@@ -1,6 +1,6 @@
 name: walletconnect_pay
 description: "Official Flutter plugin for WalletConnect Pay - enabling wallets to accept crypto and stablecoin payments across multiple blockchain networks."
-version: 1.0.1
+version: 1.2.0
 homepage: https://github.com/reown-com/reown_flutter
 repository: https://github.com/reown-com/reown_flutter/tree/master/packages/walletconnect_pay
 
@@ -13,7 +13,7 @@ dependencies:
     sdk: flutter
   freezed_annotation: ^3.1.0
   json_annotation: ^4.9.0
-  package_info_plus: '>=8.1.2 <10.0.0'
+  package_info_plus: '>=8.1.2 <11.0.0'
   plugin_platform_interface: ^2.0.2
 
 dev_dependencies:

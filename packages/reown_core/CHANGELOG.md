@@ -1,3 +1,22 @@
+## 1.5.3
+
+- Allowed `package_info_plus` 10.x.
+
+## 1.5.2
+
+- Bind the Verify v2 attestation to the message being verified (the JWT `id` claim must match) and honour the attestation's `isVerified` flag when resolving the verify context.
+- Resolve the verify context to `unknown` when a v2 attestation is present but cannot be validated, instead of falling back to the v1 attestation lookup.
+- Fixed the relay client never reconnecting after a failed connection attempt (e.g. Android 17 cut the network of the backgrounded app): WebSocket connect and close are now time-bounded, concurrent connects share one attempt and the heartbeat retries a failed connection.
+- Delete the corrupt store bucket on GenericStore restore failure instead of the version metadata key.
+
+## 1.5.1
+
+- Fixed relay connectivity on Windows when the OS version contains double quotes.
+
+## 1.5.0
+
+- Added Stellar TVF support: compute the transaction hash from signed `stellar_signXDR` envelopes (V0, V1 and fee-bump) and extract `tx_hash` from `stellar_signAndSubmitXDR` responses.
+
 ## 1.4.0
 
 - Upgraded `flutter_secure_storage` to `^10.0.0`. Existing data stored via the
