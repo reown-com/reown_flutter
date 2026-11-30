@@ -1,19 +1,6 @@
 group = "com.walletconnect.walletconnect_pay"
 version = "1.0-SNAPSHOT"
 
-buildscript {
-    ext.kotlin_version = "1.8.22"
-    repositories {
-        google()
-        mavenCentral()
-    }
-
-    dependencies {
-        classpath("com.android.tools.build:gradle:8.11.2")
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version")
-    }
-}
-
 allprojects {
     repositories {
         google()
@@ -23,7 +10,27 @@ allprojects {
 }
 
 apply plugin: "com.android.library"
-apply plugin: "kotlin-android"
+
+// AGP 9 compiles Kotlin itself (built-in Kotlin) unless the app opts out with
+// android.builtInKotlin=false. Apply the Kotlin Gradle Plugin only when the
+// app does not use built-in Kotlin (AGP 8, or AGP 9 in compatibility mode).
+def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger()
+def builtInKotlinProperty = providers.gradleProperty("android.builtInKotlin").getOrNull()
+def builtInKotlinEnabled = agpMajor >= 9 &&
+        (builtInKotlinProperty == null || builtInKotlinProperty.toBoolean())
+if (!builtInKotlinEnabled) {
+    // pluginManager.apply: Flutter flags a literal `apply plugin:` line as unmigrated.
+    pluginManager.apply("org.jetbrains.kotlin.android")
+    // Built-in Kotlin takes jvmTarget from compileOptions; KGP needs it set.
+    def kotlinExtension = project.extensions.getByName("kotlin")
+    if (kotlinExtension.hasProperty("compilerOptions")) {
+        kotlinExtension.compilerOptions.jvmTarget.set(
+                org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget("17"))
+    } else {
+        // KGP 1.x
+        android.kotlinOptions.jvmTarget = "17"
+    }
+}
 
 android {
     if (project.android.hasProperty("namespace")) {
@@ -34,10 +41,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17
     }
 
     sourceSets {
