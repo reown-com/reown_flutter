@@ -53,8 +53,6 @@ abstract class IExplorerService {
 
   String getChainIcon(ReownAppKitModalNetworkInfo? chainInfo);
 
-  Future<ReownAppKitModalWalletInfo?> getCoinbaseWalletObject();
-
   Future<ReownAppKitModalWalletInfo?> getPhantomWalletObject();
 
   Future<ReownAppKitModalWalletInfo?> getSolflareWalletObject();

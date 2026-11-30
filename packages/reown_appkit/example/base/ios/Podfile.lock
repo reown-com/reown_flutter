@@ -1,12 +1,6 @@
 PODS:
   - "appcheck (1.5.4+1)":
     - Flutter
-  - coinbase_wallet_sdk (0.0.1):
-    - CoinbaseWalletSDK/CrossPlatform (= 1.0.4)
-    - Flutter
-  - CoinbaseWalletSDK/Client (1.0.4)
-  - CoinbaseWalletSDK/CrossPlatform (1.0.4):
-    - CoinbaseWalletSDK/Client
   - connectivity_plus (0.0.1):
     - Flutter
   - Flutter (1.0.0)
@@ -33,7 +27,6 @@ PODS:
 
 DEPENDENCIES:
   - appcheck (from `.symlinks/plugins/appcheck/ios`)
-  - coinbase_wallet_sdk (from `.symlinks/plugins/coinbase_wallet_sdk/ios`)
   - connectivity_plus (from `.symlinks/plugins/connectivity_plus/ios`)
   - Flutter (from `Flutter`)
   - flutter_secure_storage (from `.symlinks/plugins/flutter_secure_storage/ios`)
@@ -46,14 +39,11 @@ DEPENDENCIES:
 
 SPEC REPOS:
   trunk:
-    - CoinbaseWalletSDK
     - Sentry
 
 EXTERNAL SOURCES:
   appcheck:
     :path: ".symlinks/plugins/appcheck/ios"
-  coinbase_wallet_sdk:
-    :path: ".symlinks/plugins/coinbase_wallet_sdk/ios"
   connectivity_plus:
     :path: ".symlinks/plugins/connectivity_plus/ios"
   Flutter:
@@ -75,8 +65,6 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   appcheck: 3c94d0ffc94bd639938cac7427d5b13df2795404
-  coinbase_wallet_sdk: c893738400ef78bd20e7f4195cbb38266f7d15e8
-  CoinbaseWalletSDK: ea1f37512bbc69ebe07416e3b29bf840f5cc3152
   connectivity_plus: cb623214f4e1f6ef8fe7403d580fdad517d2f7dd
   Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
   flutter_secure_storage: 1ed9476fba7e7a782b22888f956cce43e2c62f13

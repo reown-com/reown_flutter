@@ -18,7 +18,6 @@ import 'package:reown_appkit/modal/widgets/widget_stack/widget_stack.dart';
 import 'package:reown_core/pairing/utils/json_rpc_utils.dart';
 import 'package:reown_core/store/i_store.dart';
 
-import 'package:reown_appkit/modal/services/coinbase_service/utils/coinbase_utils.dart';
 import 'package:reown_appkit/modal/services/phantom_service/models/phantom_events.dart';
 import 'package:reown_appkit/modal/services/third_party_wallet_service.dart';
 import 'package:reown_appkit/reown_appkit.dart';
@@ -48,10 +47,6 @@ import 'package:reown_appkit/modal/pages/social_login_page.dart';
 import 'package:reown_appkit/modal/pages/approve_siwe.dart';
 import 'package:reown_appkit/modal/services/analytics_service/analytics_service.dart';
 import 'package:reown_appkit/modal/services/analytics_service/models/analytics_event.dart';
-import 'package:reown_appkit/modal/services/coinbase_service/coinbase_service.dart';
-import 'package:reown_appkit/modal/services/coinbase_service/i_coinbase_service.dart';
-import 'package:reown_appkit/modal/services/coinbase_service/models/coinbase_data.dart';
-import 'package:reown_appkit/modal/services/coinbase_service/models/coinbase_events.dart';
 import 'package:reown_appkit/modal/services/explorer_service/explorer_service.dart';
 import 'package:reown_appkit/modal/services/explorer_service/models/redirect.dart';
 import 'package:reown_appkit/modal/services/magic_service/i_magic_service.dart';
@@ -62,6 +57,7 @@ import 'package:reown_appkit/modal/services/siwe_service/siwe_service.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/blockchain_service.dart';
 import 'package:reown_appkit/modal/widgets/modal_container.dart';
 import 'package:reown_appkit/modal/widgets/modal_provider.dart';
+
 // import 'package:webview_flutter/webview_flutter.dart';
 // import 'package:webview_flutter_web/webview_flutter_web.dart';
 
@@ -295,13 +291,6 @@ class ReownAppKitModal
         featuresConfig: featuresConfig,
       ),
     );
-    GetIt.I.registerSingletonIfAbsent<ICoinbaseService>(
-      () => CoinbaseService(
-        core: _appKit.core,
-        metadata: _appKit.metadata,
-        enabled: _initializeCoinbaseSDK,
-      ),
-    );
     GetIt.I.registerSingletonIfAbsent<IPhantomService>(
       () => PhantomService(core: _appKit.core, metadata: _appKit.metadata),
     );
@@ -318,7 +307,6 @@ class ReownAppKitModal
   }
 
   IMagicService get _magicService => GetIt.I<IMagicService>();
-  ICoinbaseService get _coinbaseService => GetIt.I<ICoinbaseService>();
   IPhantomService get _phantomService => GetIt.I<IPhantomService>();
   ISolflareService get _solflareService => GetIt.I<ISolflareService>();
   IWidgetStack get _widgetStack => GetIt.I<IWidgetStack>();
@@ -389,7 +377,6 @@ class ReownAppKitModal
     await _appKit.init();
     await _networkService.init();
     await _explorerService.init();
-    await _coinbaseService.init();
     await _phantomService.init();
     await _solflareService.init();
     await _blockchainService.init();
@@ -400,10 +387,9 @@ class ReownAppKitModal
     _currentSession = await _getStoredSession();
     _selectedChainID = _getStoredChainId();
     final isMagic = _currentSession?.sessionService.isMagic == true;
-    final isCoinbase = _currentSession?.sessionService.isCoinbase == true;
     final isPhantom = _currentSession?.sessionService.isPhantom == true;
     final isSolflare = _currentSession?.sessionService.isSolflare == true;
-    if (isMagic || isCoinbase || isPhantom || isSolflare) {
+    if (isMagic || isPhantom || isSolflare) {
       _selectedChainID ??= _currentSession!.chainId;
       await _setSesionAndChainData(_currentSession!);
       if (isMagic) {
@@ -446,12 +432,9 @@ class ReownAppKitModal
     } else {
       // Check for other type of sessions stored
       if (_currentSession != null) {
-        if (_currentSession!.sessionService.isCoinbase) {
-          final isConnected = await _coinbaseService.isConnected();
-          if (!isConnected) {
-            await _cleanSession();
-          }
-        } else if (_currentSession!.sessionService.isPhantom) {
+        // Sessions from connectors that no longer exist (e.g. Coinbase Wallet,
+        // removed in 2.0.0) are read as `none` and cleaned in the else branch.
+        if (_currentSession!.sessionService.isPhantom) {
           final isConnected = await _phantomService.isConnected();
           if (!isConnected) {
             await _cleanSession();
@@ -712,10 +695,9 @@ class ReownAppKitModal
     }
 
     final isMagic = _currentSession!.sessionService.isMagic;
-    final isCoinbase = _currentSession!.sessionService.isCoinbase;
     final isPhantom = _currentSession!.sessionService.isPhantom;
     final isSolflare = _currentSession!.sessionService.isSolflare;
-    if (isMagic || isCoinbase || isPhantom || isSolflare) {
+    if (isMagic || isPhantom || isSolflare) {
       return getApprovedChains();
     }
 
@@ -994,9 +976,7 @@ class ReownAppKitModal
       pType = PlatformType.web;
     }
     try {
-      if (_selectedWallet!.isCoinbase) {
-        await _coinbaseService.getAccount();
-      } else if (_selectedWallet!.isPhantom) {
+      if (_selectedWallet!.isPhantom) {
         await _phantomService.connect(chainId: _selectedChainID);
       } else if (_selectedWallet!.isSolflare) {
         await _solflareService.connect(chainId: _selectedChainID);
@@ -1022,20 +1002,6 @@ class ReownAppKitModal
           onModalError.broadcast(WalletNotInstalled());
         } else {
           onModalError.broadcast(ErrorOpeningWallet());
-        }
-      } else if (e is CoinbaseServiceException) {
-        if (e is CoinbaseWalletNotInstalledException) {
-          onModalError.broadcast(WalletNotInstalled());
-        } else {
-          if (_isUserRejectedError(e)) {
-            onModalError.broadcast(UserRejectedConnection());
-            _analyticsService.sendEvent(
-              ConnectErrorEvent(message: 'User declined connection'),
-            );
-          } else {
-            onModalError.broadcast(ErrorOpeningWallet());
-            _analyticsService.sendEvent(ConnectErrorEvent(message: e.message));
-          }
         }
       } else {
         if (_isUserRejectedError(e)) {
@@ -1229,13 +1195,6 @@ class ReownAppKitModal
       return;
     }
 
-    final isCoinbase = _currentSession!.sessionService.isCoinbase == true;
-    if (walletInfo.isCoinbase || isCoinbase) {
-      // Coinbase Wallet is getting launched at every request by its service
-      // So no need to do it here.
-      return;
-    }
-
     final isPhantom = _currentSession!.sessionService.isPhantom == true;
     if (walletInfo.isPhantom || isPhantom) {
       // Phantom Wallet is getting launched at every request by its service
@@ -1322,16 +1281,6 @@ class ReownAppKitModal
     _status = ReownAppKitModalStatus.initializing;
     _notify();
 
-    if (_currentSession?.sessionService.isCoinbase == true) {
-      try {
-        await _coinbaseService.resetSession();
-      } catch (e) {
-        _appKit.core.logger.d('[$runtimeType] disconnect coinbase $e');
-        _status = ReownAppKitModalStatus.initialized;
-        _notify();
-        return;
-      }
-    }
     if (_currentSession?.sessionService.isPhantom == true) {
       try {
         await _phantomService.disconnect();
@@ -1448,8 +1397,6 @@ class ReownAppKitModal
       _selectedWallet = await _explorerService.getPhantomWalletObject();
     } else if (walletInfo?.isSolflare == true) {
       _selectedWallet = await _explorerService.getSolflareWalletObject();
-    } else if (walletInfo?.isCoinbase == true) {
-      _selectedWallet = await _explorerService.getCoinbaseWalletObject();
     } else {
       _selectedWallet = walletInfo;
     }
@@ -1627,12 +1574,6 @@ class ReownAppKitModal
       if (_currentSession!.sessionService.isMagic) {
         return await _magicService.request(chainId: chainId, request: request);
       }
-      if (_currentSession!.sessionService.isCoinbase) {
-        return await _coinbaseService.request(
-          chainId: switchToChainId ?? chainId,
-          request: request,
-        );
-      }
       if (_currentSession!.sessionService.isPhantom) {
         return await _phantomService.request(
           chainId: chainId,
@@ -1660,10 +1601,6 @@ class ReownAppKitModal
     } catch (e) {
       if (_isUserRejectedError(e)) {
         onModalError.broadcast(UserRejectedRequest());
-      } else if (e is CoinbaseServiceException) {
-        // If the error is due to no session on Coinbase Wallet we disconnect the session on Modal.
-        // This is the only way to detect a missing session since Coinbase Wallet is not sending any event.
-        throw ReownAppKitModalException('Coinbase Wallet Error');
       } else if (e is ReownSignError) {
         onModalError.broadcast(ModalError(e.message));
         return;
@@ -1699,7 +1636,6 @@ class ReownAppKitModal
       GetIt.I.unregister<IToastService>();
       GetIt.I.unregister<IBlockChainService>();
       GetIt.I.unregister<IMagicService>();
-      GetIt.I.unregister<ICoinbaseService>();
       GetIt.I.unregister<IPhantomService>();
       GetIt.I.unregister<ISolflareService>();
       GetIt.I.unregister<ISiweService>();
@@ -1745,21 +1681,6 @@ class ReownAppKitModal
     if (!_isDisposed) {
       notifyListeners();
     }
-  }
-
-  bool get _initializeCoinbaseSDK {
-    final cbId = CoinbaseUtils.defaultListingData.id;
-    final included = (_explorerService.includedWalletIds ?? <String>{});
-    final excluded = (_explorerService.excludedWalletIds ?? <String>{});
-
-    if (included.isNotEmpty) {
-      return included.contains(cbId);
-    }
-    if (excluded.isNotEmpty) {
-      return !excluded.contains(cbId);
-    }
-
-    return true;
   }
 
   Map<String, RequiredNamespace>? _buildNamespaces(
@@ -1966,13 +1887,6 @@ class ReownAppKitModal
       caseSensitive: false,
     );
 
-    if (e is CoinbaseServiceException) {
-      if (regexp.hasMatch(e.error.toString()) ||
-          regexp.hasMatch(e.message.toString())) {
-        return true;
-      }
-    }
-
     return regexp.hasMatch(e.toString());
   }
 
@@ -2066,12 +1980,6 @@ class ReownAppKitModal
     _magicService.onMagicUpdate.subscribe(_onMagicSessionUpdateEvent);
     _magicService.onMagicRpcRequest.subscribe(_onMagicRequest);
     _magicService.onMagicLoginRequest.subscribe(_onMagicLoginRequest);
-    // Coinbase
-    _coinbaseService.onCoinbaseConnect.subscribe(_onCoinbaseConnect);
-    _coinbaseService.onCoinbaseError.subscribe(_onCoinbaseError);
-    _coinbaseService.onCoinbaseSessionUpdate.subscribe(
-      _onCoinbaseSessionUpdateEvent,
-    );
     // Phantom
     _phantomService.onPhantomConnect.subscribe(_onPhantomConnect);
     _phantomService.onPhantomError.subscribe(_onPhantomError);
@@ -2113,10 +2021,6 @@ class ReownAppKitModal
     _magicService.onMagicRpcRequest.unsubscribeAll();
     _magicService.onMagicLoginRequest.unsubscribeAll();
     //
-    // Coinbase
-    _coinbaseService.onCoinbaseConnect.unsubscribeAll();
-    _coinbaseService.onCoinbaseError.unsubscribeAll();
-    _coinbaseService.onCoinbaseSessionUpdate.unsubscribeAll();
     // Phantom
     _phantomService.onPhantomConnect.unsubscribeAll();
     _phantomService.onPhantomError.unsubscribeAll();
@@ -2330,73 +2234,6 @@ extension _EmailConnectorExtension on ReownAppKitModal {
       if (_currentSession != null) {
         onModalConnect.broadcast(ModalConnect(_currentSession!));
       }
-    }
-  }
-}
-
-extension _CoinbaseConnectorExtension on ReownAppKitModal {
-  void _onCoinbaseConnect(CoinbaseConnectEvent? args) async {
-    _appKit.core.logger.d('[$runtimeType] _onCoinbaseConnect: $args');
-    if (args?.data != null) {
-      // TODO change coinbase chainId into CAIP-2 String
-      final newChainId = _getStoredChainId(args!.data!.chainId)!;
-      _selectedChainID = newChainId;
-      //
-      final session = ReownAppKitModalSession(coinbaseData: args.data!);
-      await _setSesionAndChainData(session);
-      await _explorerService.storeConnectedWallet(_selectedWallet);
-      onModalConnect.broadcast(ModalConnect(session));
-      //
-      if (_siweService.enabled) {
-        _disconnectOnClose = true;
-        _widgetStack.push(ApproveSIWEPage(onSiweFinish: _oneSIWEFinish));
-      } else {
-        if (_isOpen) {
-          closeModal();
-        }
-      }
-    }
-  }
-
-  void _onCoinbaseSessionUpdateEvent(CoinbaseSessionEvent? args) async {
-    _appKit.core.logger.d(
-      '[$runtimeType] _onCoinbaseSessionUpdateEvent: $args',
-    );
-    if (args != null) {
-      try {
-        final chainId = args.chainId ?? _currentSession!.chainId;
-        final ns = NamespaceUtils.getNamespaceFromChain(chainId);
-        final address = args.address ?? _currentSession!.getAddress(ns)!;
-        final chainInfo = ReownAppKitModalNetworks.getNetworkInfo(ns, chainId);
-        _selectedChainID = chainId;
-        final session = _currentSession!.copyWith(
-          coinbaseData: CoinbaseData(
-            address: address,
-            chainName: chainInfo?.name ?? '',
-            chainId: chainId,
-            peer: _coinbaseService.walletMetadata,
-            self: ConnectionMetadata(
-              metadata: _appKit.metadata,
-              publicKey: await _coinbaseService.ownPublicKey,
-            ),
-          ),
-        );
-        await _setSesionAndChainData(session);
-        onModalUpdate.broadcast(ModalConnect(session));
-      } catch (e, s) {
-        _appKit.core.logger.e(
-          '[$runtimeType] _onCoinbaseSessionUpdateEvent error: $e',
-          stackTrace: s,
-        );
-      }
-    }
-  }
-
-  void _onCoinbaseError(CoinbaseErrorEvent? args) async {
-    _appKit.core.logger.d('[$runtimeType] _onCoinbaseError: $args');
-    final errorMessage = args?.error ?? 'Something went wrong';
-    if (!errorMessage.toLowerCase().contains('user denied')) {
-      onModalError.broadcast(ModalError(errorMessage));
     }
   }
 }

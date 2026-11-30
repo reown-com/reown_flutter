@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 import 'package:http/http.dart' as http;
 import 'package:reown_appkit/modal/constants/string_constants.dart';
-import 'package:reown_appkit/modal/services/coinbase_service/utils/coinbase_utils.dart';
 import 'package:reown_appkit/modal/services/explorer_service/models/native_app_data.dart';
 import 'package:reown_appkit/modal/services/explorer_service/models/redirect.dart';
 import 'package:reown_appkit/modal/services/explorer_service/models/request_params.dart';
@@ -25,12 +24,27 @@ import 'package:reown_appkit/reown_appkit.dart';
 const int _defaultEntriesCount = 48;
 
 class ExplorerService with ExplorerStorage implements IExplorerService {
+  /// Wallets AppKit can't connect to. They're hidden from every list
+  /// (all wallets, search, installed, featured, included and recent).
+  @visibleForTesting
+  static const unsupportedWalletIds = <String>{
+    // Coinbase Wallet: doesn't support WalletConnect, and its mobile SDK was
+    // removed in reown_appkit 2.0.0.
+    'fd20dc426fb37566d803205b19bbc1d4096b248ac04548e3cfb6b3a38bd033aa',
+  };
+
+  static bool _isUnsupported(String walletId) =>
+      unsupportedWalletIds.contains(walletId);
+
   IUriService get _uriService => GetIt.I<IUriService>();
 
   final http.Client _client;
   final String _referer;
 
-  late RequestParams _requestParams;
+  RequestParams _requestParams = const RequestParams(
+    page: 1,
+    entries: _defaultEntriesCount,
+  );
   late final IReownCore _core;
 
   @override
@@ -67,7 +81,8 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
   String? get _excludedWalletsParam {
     final excludedIds = (excludedWalletIds ?? <String>{})
       ..addAll(_installedWalletIds)
-      ..addAll(featuredWalletIds ?? {});
+      ..addAll(featuredWalletIds ?? {})
+      ..addAll(unsupportedWalletIds);
     return excludedIds.isNotEmpty ? excludedIds.join(',') : null;
   }
 
@@ -75,7 +90,9 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
   Set<String>? featuredWalletIds;
   String? get _featuredWalletsParam {
     final featuredIds = Set.from(featuredWalletIds ?? {});
-    featuredIds.removeWhere((e) => _installedWalletIds.contains(e));
+    featuredIds.removeWhere(
+      (e) => _installedWalletIds.contains(e) || _isUnsupported(e),
+    );
     return featuredIds.isNotEmpty ? featuredIds.join(',') : null;
   }
 
@@ -102,11 +119,12 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
     this.excludedWalletIds,
     Map<String, RequiredNamespace> namespaces = const {},
     List<ReownAppKitModalWalletInfo> customWallets = const [],
+    @visibleForTesting http.Client? httpClient,
   }) : _core = core,
        _referer = referer,
        _namespaces = namespaces,
        _customWallets = customWallets,
-       _client = http.Client();
+       _client = httpClient ?? http.Client();
 
   @override
   Future<void> init() async {
@@ -141,6 +159,7 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
       }
       final installed = (await nativeData.getInstalledApps())
           .where((e) => !(excludedWalletIds ?? {}).contains(e.id))
+          .where((e) => !_isUnsupported(e.id))
           .toList();
       _installedWalletIds = Set<String>.from(installed.map((e) => e.id));
     }
@@ -192,6 +211,9 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
     return customWallets;
   }
 
+  @visibleForTesting
+  Future<void> loadRecentWallet() => _getRecentWalletAndOrder();
+
   Future<void> _getRecentWalletAndOrder() async {
     ReownAppKitModalWalletInfo? walletInfo;
     final storedData = getStoredDataByUri<Map<String, dynamic>>(
@@ -200,6 +222,11 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
     );
     if (storedData != null) {
       walletInfo = ReownAppKitModalWalletInfo.fromJson(storedData);
+      if (_isUnsupported(walletInfo.listing.id)) {
+        // e.g. Coinbase Wallet stored as recent by a previous version
+        await deleteStoredData('connectedWallet', _core);
+        return;
+      }
       if (walletInfo.installed) {
         await _updateRecentWallet(walletInfo);
       }
@@ -242,12 +269,6 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
 
         final completeResponse = [
           NativeAppData(
-            id: CoinbaseUtils.defaultListingData.id,
-            schema: Platform.isAndroid
-                ? CoinbaseUtils.defaultListingData.rdns
-                : CoinbaseUtils.defaultListingData.mobileLink,
-          ),
-          NativeAppData(
             id: PhantomUtils.defaultListingData.id,
             schema: Platform.isAndroid
                 ? PhantomUtils.defaultListingData.rdns
@@ -259,7 +280,7 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
                 ? SolflareUtils.defaultListingData.rdns
                 : SolflareUtils.defaultListingData.mobileLink,
           ),
-          ...apiResponse.data,
+          ...apiResponse.data.where((e) => !_isUnsupported(e.id)),
         ];
 
         await storeData<List<NativeAppData>>(
@@ -389,8 +410,8 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
 
         final walletList = apiResponse.data
             .where((a) {
+              if (_isUnsupported(a.id)) return false;
               return a.mobileLink != null ||
-                  a.id == CoinbaseUtils.walletId ||
                   a.id == PhantomUtils.walletId ||
                   a.id == SolflareUtils.walletId;
             })
@@ -414,6 +435,7 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
     ReownAppKitModalWalletInfo? walletInfo,
   ) async {
     if (walletInfo == null) return;
+    if (_isUnsupported(walletInfo.listing.id)) return;
 
     final walletData = walletInfo.copyWith(installed: true, recent: true);
     await storeData<Map<String, dynamic>>(
@@ -434,18 +456,21 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
       _core,
     );
     if (storedData != null) {
-      return ReownAppKitModalWalletInfo.fromJson(storedData);
+      final walletInfo = ReownAppKitModalWalletInfo.fromJson(storedData);
+      if (_isUnsupported(walletInfo.listing.id)) return null;
+      return walletInfo;
     }
 
     return null;
   }
 
   Future<void> _updateRecentWallet(ReownAppKitModalWalletInfo? wallet) async {
+    if (wallet == null || _isUnsupported(wallet.listing.id)) return;
     try {
       final currentListings = List<ReownAppKitModalWalletInfo>.from(
         _listings.map((e) => e.copyWith(recent: false)).toList(),
       );
-      final walletData = wallet!.copyWith(recent: true, installed: true);
+      final walletData = wallet.copyWith(recent: true, installed: true);
 
       final position = currentListings.indexWhere(
         (e) => e.listing.id == walletData.listing.id,
@@ -487,8 +512,8 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
 
     final includedIds = (includedWalletIds ?? <String>{});
     final include = includedIds.isNotEmpty ? includedIds.join(',') : null;
-    final excludedIds = (excludedWalletIds ?? <String>{});
-    final exclude = excludedIds.isNotEmpty ? excludedIds.join(',') : null;
+    final excludedIds = {...?excludedWalletIds, ...unsupportedWalletIds};
+    final exclude = excludedIds.join(',');
 
     _currentSearchValue = query;
     List<ReownAppKitModalWalletInfo> newListings = await _fetchListings(
@@ -512,61 +537,6 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
 
     listings.value = newListings;
     _debouncer.run(() => isSearching.value = false);
-  }
-
-  @override
-  Future<ReownAppKitModalWalletInfo?> getCoinbaseWalletObject() async {
-    if (kIsWeb) {
-      return null;
-    }
-
-    final storedData = getStoredDataByUri<Map<String, dynamic>>(
-      'coinbaseWallet',
-      _core,
-    );
-    if (storedData != null) {
-      _core.logger.d('[$runtimeType] serving cached Coinbase Wallet');
-      return ReownAppKitModalWalletInfo.fromJson(storedData);
-    }
-
-    _core.logger.d('[$runtimeType] fetching new Coinbase Wallet');
-    final results = await _fetchListings(
-      params: RequestParams(
-        page: 1,
-        entries: 1,
-        include: CoinbaseUtils.walletId,
-      ),
-      updateCount: false,
-      debugString: 'coinbase',
-    );
-
-    if (results.isNotEmpty) {
-      final serviceData = ReownAppKitModalWalletInfo.fromJson(
-        results.first.toJson(),
-      );
-      final mobileLink = CoinbaseUtils.defaultListingData.mobileLink;
-      final rdns = CoinbaseUtils.defaultListingData.rdns;
-      final linkMode = CoinbaseUtils.defaultListingData.linkMode;
-      final installed = Platform.isAndroid
-          ? await _uriService.isInstalled(rdns)
-          : await _uriService.isInstalled(mobileLink);
-      final coinbaseObject = serviceData.copyWith(
-        listing: serviceData.listing.copyWith(
-          mobileLink: mobileLink,
-          linkMode: linkMode,
-        ),
-        installed: installed,
-      );
-
-      await storeData<Map<String, dynamic>>(
-        coinbaseObject.toJson(),
-        'coinbaseWallet',
-        _core,
-      );
-
-      return coinbaseObject;
-    }
-    return null;
   }
 
   @override
@@ -723,15 +693,6 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
   WalletRedirect? getWalletRedirect(ReownAppKitModalWalletInfo? walletInfo) {
     if (walletInfo == null) return null;
 
-    // TODO do we need the same for phantom or de we even need it for Coinbase?
-    if (walletInfo.listing.id == CoinbaseUtils.defaultListingData.id) {
-      return WalletRedirect(
-        mobile: CoinbaseUtils.defaultListingData.mobileLink,
-        linkMode: CoinbaseUtils.defaultListingData.linkMode,
-        desktop: null,
-        web: null,
-      );
-    }
     return WalletRedirect(
       mobile: walletInfo.listing.mobileLink?.trim(),
       linkMode: walletInfo.listing.linkMode?.trim(),

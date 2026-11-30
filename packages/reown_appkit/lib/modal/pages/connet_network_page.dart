@@ -29,8 +29,7 @@ class ConnectNetworkPage extends StatefulWidget {
   State<ConnectNetworkPage> createState() => _ConnectNetworkPageState();
 }
 
-class _ConnectNetworkPageState extends State<ConnectNetworkPage>
-    with WidgetsBindingObserver {
+class _ConnectNetworkPageState extends State<ConnectNetworkPage> {
   IWidgetStack get _widgetStack => GetIt.I<IWidgetStack>();
   IReownAppKitModal? _appKitModal;
   ModalError? errorEvent;
@@ -38,7 +37,6 @@ class _ConnectNetworkPageState extends State<ConnectNetworkPage>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _appKitModal = ModalProvider.of(context).instance;
       _appKitModal?.onModalError.subscribe(_errorListener);
@@ -99,25 +97,11 @@ class _ConnectNetworkPageState extends State<ConnectNetworkPage>
     }
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      if (_appKitModal?.session?.sessionService.isCoinbase == true) {
-        if (_appKitModal?.selectedChain?.chainId == widget.chainInfo.chainId) {
-          if (!_siweService.enabled) {
-            _widgetStack.pop();
-          }
-        }
-      }
-    }
-  }
-
   void _errorListener(ModalError? event) => setState(() => errorEvent = event);
 
   @override
   void dispose() {
     _appKitModal?.onModalError.unsubscribe(_errorListener);
-    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
