@@ -4,6 +4,7 @@ run-name: "E2E Pay Tests (${{ github.event.inputs.platform || 'both' }})${{ ((gi
 
 permissions:
   contents: read
+  actions: read # maestro/pay-tests reads earlier pay-expired-pool artifacts
 
 on:
   workflow_dispatch:
@@ -90,13 +91,13 @@ jobs:
         uses: actions/setup-java@v3
         with:
           distribution: 'zulu'
-          java-version: '17'
+          java-version: '21'
           architecture: x86_64
 
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       # setup-gradle caches Gradle User Home (dependencies, wrapper, transforms)
       # and cleans out unused entries. It only writes from the default branch
@@ -148,9 +149,10 @@ jobs:
 
       # The merchant inputs enable the expired-payment pool for pay_expired_link:
       # payments only expire 15 min after creation, so each run uses one an
-      # earlier run created (kept in actions/cache) and seeds a new one.
+      # earlier run created (kept in `pay-expired-pool` artifacts, hence
+      # `actions: read`) and seeds a new one.
       - name: Copy Maestro Pay test flows
-        uses: WalletConnect/actions/maestro/pay-tests@390045a88d335d438c972b422090144158df6823
+        uses: WalletConnect/actions/maestro/pay-tests@5a9fa5523fa15e82407806076d1c61cb8aa1bd6c
         with:
           merchant-api-key: ${{ secrets.WPAY_CUSTOMER_KEY_SINGLE_NOKYC }}
           merchant-id: ${{ secrets.WPAY_MERCHANT_ID_SINGLE_NOKYC }}
@@ -304,7 +306,8 @@ jobs:
     needs: check-balance
     # !cancelled() rather than always(): see pay-tests-android.
     if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.event.pull_request.draft == false) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.platform != 'android')) }}
-    runs-on: macos-latest-xlarge
+    # Xcode 27 is only on GitHub's xcode-27 preview image (actions/runner-images#14404).
+    runs-on: xcode-27-xlarge
     timeout-minutes: 60
     # This leg's own test wallet; see pay-tests-android.
     concurrency:
@@ -328,10 +331,10 @@ jobs:
           index: 6
           expected-address: ${{ vars.TEST_WALLET_ADDRESS_IOS }}
 
-      - name: Select Xcode 26 (iOS 26 SDK)
-        uses: maxim-lobanov/setup-xcode@v1
+      - name: Select Xcode 27 (iOS 27 SDK)
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: '26'
+          xcode-version: '27'
 
       # simslim disables simulator services the suite doesn't need before the
       # first boot (profile: .github/scripts/maestro/simslim-ci.json).
@@ -363,77 +366,12 @@ jobs:
         env:
           # A first boot can be slow on a loaded runner (10m default).
           SIMSLIM_BOOT_TIMEOUT: 15m
-        run: |
-          set -euo pipefail
-          if ! [[ "$IOS_SIMULATORS" =~ ^[1-9]$ ]]; then
-            echo "::error::IOS_SIMULATORS must be 1-9, got '$IOS_SIMULATORS'"
-            exit 1
-          fi
-          # Don't hardcode a model: Xcode/runner image bumps drop old devices.
-          # Create fresh devices from the newest iPhone device type, falling back
-          # to one already-available iPhone simulator. `simctl list devicetypes`
-          # is newest-first, so take the first match. Filter by name too: the
-          # iPod touch also has productFamily "iPhone" (current runtimes can't
-          # create it).
-          DEVICE_TYPE=$(xcrun simctl list devicetypes -j | \
-            jq -r 'first(.devicetypes[] | select(.productFamily == "iPhone" and (.name | startswith("iPhone"))) | .identifier) // empty')
-          DEVICE_IDS=()
-          FRESH=true
-          : > "$RUNNER_TEMP/simctl-create.err"
-          for i in $(seq 1 "$IOS_SIMULATORS"); do
-            if [ -n "$DEVICE_TYPE" ] && ID=$(xcrun simctl create "E2E-iPhone-$i" "$DEVICE_TYPE" 2>"$RUNNER_TEMP/simctl-create.err"); then
-              DEVICE_IDS+=("$ID")
-            else
-              break
-            fi
-          done
-          if [ "${#DEVICE_IDS[@]}" -eq 0 ]; then
-            echo "::warning::Could not create a simulator from '${DEVICE_TYPE:-<none>}' ($(cat "$RUNNER_TEMP/simctl-create.err" 2>/dev/null)); falling back to an existing iPhone simulator"
-            DEVICE_TYPE=""
-            FRESH=false
-            ID=$(xcrun simctl list devices available -j | \
-              jq -r '.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone")) | .udid' | head -1)
-            [ -n "$ID" ] && DEVICE_IDS=("$ID")
-          fi
-          if [ "${#DEVICE_IDS[@]}" -eq 0 ]; then
-            echo "ERROR: no available iPhone simulator found"
-            xcrun simctl list devices available
-            exit 1
-          fi
-          if [ "${#DEVICE_IDS[@]}" -lt "$IOS_SIMULATORS" ]; then
-            echo "::warning::Only ${#DEVICE_IDS[@]} of $IOS_SIMULATORS simulators available; running on ${#DEVICE_IDS[@]}"
-          fi
-          echo "Using simulator device type: ${DEVICE_TYPE:-<fallback>}, ids: ${DEVICE_IDS[*]}"
-          SIMSLIM_PROFILE="$GITHUB_WORKSPACE/.github/scripts/maestro/simslim-ci.json"
-          # Slim and boot all devices in parallel. simslim writes its overrides
-          # while the device is still off, so it only applies to freshly created
-          # devices; the existing-simulator fallback boots stock.
-          PIDS=()
-          for ID in "${DEVICE_IDS[@]}"; do
-            if [ "$FRESH" = "true" ]; then
-              # Fails on drift rather than silently testing on a stock
-              # simulator.
-              ( simslim on "$ID" --profile "$SIMSLIM_PROFILE" &&
-                  simslim verify "$ID" --profile "$SIMSLIM_PROFILE" ) &
-            else
-              ( xcrun simctl boot "$ID" || true ) &
-            fi
-            PIDS+=($!)
-          done
-          for PID in "${PIDS[@]}"; do wait "$PID" || exit 1; done
-          for ID in "${DEVICE_IDS[@]}"; do
-            # Wait for full boot so the steps below don't race a not-ready
-            # simulator.
-            xcrun simctl bootstatus "$ID" -b
-            # Disable UIKit animations to reduce Maestro timing flakiness.
-            xcrun simctl spawn "$ID" defaults write com.apple.UIKit UIAnimationDragCoefficient -float 0 || true
-          done
-          echo "DEVICE_IDS=$(IFS=,; echo "${DEVICE_IDS[*]}")" >> "$GITHUB_ENV"
+        run: bash .github/scripts/maestro/boot-simulators.sh
 
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.38.3"
+          flutter-version: "3.50.1"
 
       - name: Get wallet dependencies
         working-directory: packages/reown_walletkit/example
@@ -478,9 +416,10 @@ jobs:
 
       # The merchant inputs enable the expired-payment pool for pay_expired_link:
       # payments only expire 15 min after creation, so each run uses one an
-      # earlier run created (kept in actions/cache) and seeds a new one.
+      # earlier run created (kept in `pay-expired-pool` artifacts, hence
+      # `actions: read`) and seeds a new one.
       - name: Copy Maestro Pay test flows
-        uses: WalletConnect/actions/maestro/pay-tests@390045a88d335d438c972b422090144158df6823
+        uses: WalletConnect/actions/maestro/pay-tests@5a9fa5523fa15e82407806076d1c61cb8aa1bd6c
         with:
           merchant-api-key: ${{ secrets.WPAY_CUSTOMER_KEY_SINGLE_NOKYC }}
           merchant-id: ${{ secrets.WPAY_MERCHANT_ID_SINGLE_NOKYC }}

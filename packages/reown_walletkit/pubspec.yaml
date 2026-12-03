@@ -1,6 +1,6 @@
 name: reown_walletkit
 description: "Reown is the onchain UX platform that provides toolkits built on top of the WalletConnect Network"
-version: 1.5.1
+version: 1.5.2
 homepage: https://github.com/reown-com/reown_flutter
 repository: https://github.com/reown-com/reown_flutter/tree/master/packages/reown_walletkit
 documentation: https://docs.walletconnect.com/wallets/flutter/installation
@@ -26,5 +26,5 @@ dev_dependencies:
   http: ^1.2.2
   logger: ^2.5.0
   mockito: ^5.4.4
-  package_info_plus: '>=8.1.2 <10.0.0'
+  package_info_plus: '>=8.1.2 <11.0.0'
   reown_appkit: ^1.8.1
