@@ -981,7 +981,8 @@ class ReownSign implements IReownSign {
     String topic,
     JsonRpcRequest payload, [
     String? attestation,
-    _,
+    TransportType transportType = TransportType.relay,
+    String? encryptedMessage,
   ]) async {
     if (_shouldIgnoreSessionPropose(topic)) {
       core.logger.i(
@@ -1068,6 +1069,7 @@ class ReownSign implements IReownSign {
         proposal.proposer.metadata,
         attestation,
         TransportType.relay,
+        encryptedMessage,
       );
 
       onSessionProposal.broadcast(
@@ -1277,6 +1279,7 @@ class ReownSign implements IReownSign {
     JsonRpcRequest payload, [
     String? attestation,
     TransportType transportType = TransportType.relay,
+    String? encryptedMessage,
   ]) async {
     try {
       final request = WcSessionRequestRequest.fromJson(payload.params);
@@ -1293,6 +1296,7 @@ class ReownSign implements IReownSign {
         session.peer.metadata,
         attestation,
         transportType,
+        encryptedMessage,
       );
 
       final sessionRequest = SessionRequest(
@@ -1788,12 +1792,16 @@ class ReownSign implements IReownSign {
     }
   }
 
+  /// [encryptedMessage] is the relay message as it was received, before
+  /// decryption. A Verify v2 attestation is bound to its hash, while the Verify
+  /// v1 lookup uses the hash of the decrypted [payload].
   Future<VerifyContext> _getVerifyContext(
     JsonRpcRequest payload,
     PairingMetadata proposerMetada,
     String? attestationJWT,
-    TransportType transportType,
-  ) async {
+    TransportType transportType, [
+    String? encryptedMessage,
+  ]) async {
     if (transportType.isLinkMode) {
       return await getVerifyContextLinkMode(payload, proposerMetada);
     }
@@ -1804,11 +1812,18 @@ class ReownSign implements IReownSign {
     try {
       final metadataUri = Uri.tryParse(proposerMetada.url);
 
+      final cryptoUtils = core.crypto.getUtils();
+      // v1: hash of the decrypted payload
       final jsonStringify = jsonEncode(payload.toJson());
-      final attestationId = core.crypto.getUtils().hashMessage(jsonStringify);
+      final attestationId = cryptoUtils.hashMessage(jsonStringify);
+      // v2: hash of the encrypted relay message
+      final encryptedId = encryptedMessage != null
+          ? cryptoUtils.hashMessage(encryptedMessage)
+          : null;
       final attestation = await core.verify.resolve(
         attestationId: attestationId,
         attestationJWT: attestationJWT,
+        encryptedId: encryptedId,
       );
       final validation = core.verify.getValidation(attestation, metadataUri);
       // When the origin cannot be attested the verify context must not surface
@@ -2580,6 +2595,7 @@ class ReownSign implements IReownSign {
     JsonRpcRequest payload, [
     String? attestation,
     TransportType transportType = TransportType.relay,
+    String? encryptedMessage,
   ]) async {
     core.logger.d(
       '_onSessionAuthenticateRequest, topic: $topic, payload: $payload',
@@ -2612,6 +2628,7 @@ class ReownSign implements IReownSign {
         saRequest.requester.metadata,
         attestation,
         transportType,
+        encryptedMessage,
       );
 
       sessionAuthRequests.set(

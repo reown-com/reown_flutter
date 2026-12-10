@@ -193,6 +193,85 @@ void main() {
         },
       );
 
+      group('v2 attestation bound to the encrypted message', () {
+        // From the JS reference implementation (see
+        // reown_sign/test/shared/verify_v2_test_vector.js): the JWT `id` claim
+        // is hashMessage(encrypted relay message), not of the decrypted payload.
+        const encryptedId =
+            '96b7f4af962a92fa2aa2841bf0813eaedcec076689c075e758a869e38e36154a';
+        const decryptedId =
+            '4d185979a3bbfde1646075c84b10ea3a363342b75b1a2f3f702f0964cb3074cf';
+        const jwt =
+            'eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6Ijk2YjdmNGFmOTY'
+            'yYTkyZmEyYWEyODQxYmYwODEzZWFlZGNlYzA3NjY4OWMwNzVlNzU4YTg2OWU'
+            'zOGUzNjE1NGEiLCJvcmlnaW4iOiJodHRwczovL3ZlcmlmeS10ZXN0LmV4YW1'
+            'wbGUuY29tIiwiaXNTY2FtIjpmYWxzZSwiaXNWZXJpZmllZCI6dHJ1ZSwiZXh'
+            'wIjo0MTAyNDQ0ODAwfQ.CQd_JsZZrAj7kwLJ0vJGi0Cv0KvJbCPlsk_ntCH4'
+            'i13B5uTy8-68j4BPZsLAKAxPh2Z9L7tsWiRpfVq_TXd4Rg';
+
+        setUp(() {
+          when(mockVerifyStore.getItem()).thenReturn(
+            JWK(
+              publicKey: PublicKey(
+                crv: 'P-256',
+                ext: true,
+                keyOps: ['verify'],
+                kty: 'EC',
+                x: 'YHkaz7NpBKP-BtpO_MJ0nb9110weA4fL3YWiY1lVZXg',
+                y: 'VxZ65KBs4QtvNs2dnqzNlFEncWzraAZjYvKaivVOQD4',
+              ),
+              expiresAt: 4102444800,
+            ),
+          );
+          when(mockVerifyStore.setItem(any)).thenAnswer((_) async {});
+          when(
+            mockHttpClient.get(any),
+          ).thenAnswer((_) async => http.Response('', 404));
+        });
+
+        test(
+          'resolves when the JWT id equals the encrypted message hash',
+          () async {
+            await verify.checkPublicKey();
+            final result = await verify.resolve(
+              attestationId: decryptedId,
+              attestationJWT: jwt,
+              encryptedId: encryptedId,
+            );
+
+            expect(result?.origin, 'https://verify-test.example.com');
+            expect(result?.isScam, isNot(true));
+            expect(
+              verify.getValidation(
+                result,
+                Uri.parse('https://verify-test.example.com'),
+              ),
+              Validation.VALID,
+            );
+          },
+        );
+
+        test('does not bind the JWT to the decrypted payload hash', () async {
+          await verify.checkPublicKey();
+          await expectLater(
+            verify.resolve(
+              attestationId: decryptedId,
+              attestationJWT: jwt,
+              encryptedId: decryptedId,
+            ),
+            throwsA(isA<AttestationNotValid>()),
+          );
+        });
+
+        test('is not valid without an encrypted message hash', () async {
+          await verify.checkPublicKey();
+          await expectLater(
+            verify.resolve(attestationId: encryptedId, attestationJWT: jwt),
+            throwsA(isA<AttestationNotValid>()),
+          );
+        });
+      });
+
       test('should use v1 lookup when no JWT is provided', () async {
         // Arrange
         const attestationId = 'test-id';
