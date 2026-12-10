@@ -38,11 +38,21 @@ class Verify implements IVerify {
   Future<AttestationResponse?> resolve({
     required String attestationId,
     required String? attestationJWT,
+    String? encryptedId,
   }) async {
     try {
-      // resolve v2
+      // An empty attestation means the relay has no attestation for this
+      // message. Like the JS SDK, resolve to unknown without the v1 lookup.
+      if (attestationJWT != null && attestationJWT.isEmpty) {
+        throw AttestationNotFound(
+          code: 404,
+          message: 'No attestation for this message',
+        );
+      }
+
+      // resolve v2: the attestation is bound to the encrypted relay message
       final hasAttestationJWT = (attestationJWT ?? '').isNotEmpty;
-      final v2Response = await resolveV2(attestationId, attestationJWT);
+      final v2Response = await resolveV2(encryptedId, attestationJWT);
       if (v2Response != null) {
         return v2Response;
       }
@@ -56,7 +66,7 @@ class Verify implements IVerify {
         );
       }
 
-      // resolve v1
+      // resolve v1: looked up by the decrypted payload hash
       final uri = Uri.parse(
         '$_verifyUrl/attestation/$attestationId?v2Supported=true',
       );
@@ -105,14 +115,20 @@ extension VerifyV2 on Verify {
     throw UnimplementedError();
   }
 
+  /// Resolves a Verify v2 [attestationJWT]. [encryptedId] is the hash of the
+  /// encrypted relay message the attestation must be bound to.
   Future<AttestationResponse?> resolveV2(
-    String attestationId,
+    String? encryptedId,
     String? attestationJWT,
   ) async {
     if ((attestationJWT ?? '').isNotEmpty) {
       _core.logger.d('[$runtimeType] resolve attestationJWT: $attestationJWT');
+      if ((encryptedId ?? '').isEmpty) {
+        _core.logger.e('[$runtimeType] no encrypted message id to bind to');
+        return null;
+      }
       final response = await isValidJwtAttestation(
-        attestationId,
+        encryptedId!,
         attestationJWT!,
       );
       return response;
@@ -164,7 +180,7 @@ extension VerifyV2 on Verify {
   }
 
   Future<AttestationResponse?> isValidJwtAttestation(
-    String attestationId,
+    String encryptedId,
     String attestationJWT,
   ) async {
     final key = await getPublicKey();
@@ -192,13 +208,14 @@ extension VerifyV2 on Verify {
     }
 
     if (claims == null) return null;
-    return attestationResponseFromClaims(attestationId, claims);
+    return attestationResponseFromClaims(encryptedId, claims);
   }
 
   /// Applies attestation policy to signature-validated JWT claims.
   ///
   /// The signed claims are trusted only when they are bound to the message
-  /// being verified (the `id` claim equals [attestationId]) and the server
+  /// being verified (the `id` claim equals [encryptedId], the hash of the
+  /// encrypted relay message as received) and the server
   /// marked the attestation as verified (`isVerified`). A scam attestation
   /// bound to the message is surfaced even when it is not marked as verified,
   /// so it can be shown to the user. Returns null when the
@@ -206,12 +223,12 @@ extension VerifyV2 on Verify {
   /// verify context rather than a valid one.
   @visibleForTesting
   AttestationResponse? attestationResponseFromClaims(
-    String attestationId,
+    String encryptedId,
     VerifyClaims claims,
   ) {
     // The attestation must be bound to this message: the JWT `id` claim must
-    // match [attestationId].
-    if (claims.id != attestationId) {
+    // match [encryptedId].
+    if (claims.id != encryptedId) {
       _core.logger.e(
         '[$runtimeType] attestation id does not match the message',
       );
@@ -221,7 +238,7 @@ extension VerifyV2 on Verify {
     if (claims.isScam == true) {
       return AttestationResponse(
         origin: claims.origin,
-        attestationId: attestationId,
+        attestationId: encryptedId,
         isScam: true,
       );
     }
@@ -232,7 +249,7 @@ extension VerifyV2 on Verify {
     }
     return AttestationResponse(
       origin: claims.origin,
-      attestationId: attestationId,
+      attestationId: encryptedId,
       isScam: claims.isScam,
     );
   }
