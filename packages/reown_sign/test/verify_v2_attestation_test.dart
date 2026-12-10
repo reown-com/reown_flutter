@@ -272,5 +272,29 @@ void main() {
       expect(context?.validation, Validation.VALID);
       expect(context?.origin, VERIFY_V2_ORIGIN);
     });
+
+    test('an empty attestation is UNKNOWN without the v1 lookup', () async {
+      // Same v1 attestation as above, but the relay sent an empty
+      // attestation: like the JS SDK, v1 must not be consulted.
+      when(httpWrapper.get(any)).thenAnswer((invocation) async {
+        final uri = invocation.positionalArguments.first as Uri;
+        if (uri.path.endsWith('/attestation/${VERIFY_V2_PROPOSE.decryptedId}')) {
+          return Response(
+            jsonEncode({
+              'origin': VERIFY_V2_ORIGIN,
+              'attestationId': VERIFY_V2_PROPOSE.decryptedId,
+              'isScam': false,
+            }),
+            200,
+          );
+        }
+        return Response('', 404);
+      });
+
+      final context = await proposalVerifyContext('');
+
+      expect(context?.validation, Validation.UNKNOWN);
+      expect(context?.origin, '');
+    });
   });
 }

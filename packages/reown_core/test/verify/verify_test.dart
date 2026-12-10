@@ -272,6 +272,38 @@ void main() {
         });
       });
 
+      test(
+        'should resolve to not-found without the v1 lookup when the '
+        'attestation is empty',
+        () async {
+          // The relay sends an empty attestation for unattested messages; like
+          // the JS SDK, that resolves to unknown without consulting v1.
+          when(mockHttpClient.get(any)).thenAnswer(
+            (_) async => http.Response(
+              jsonEncode({
+                'origin': 'https://example.com',
+                'attestationId': 'test-id',
+                'isScam': false,
+              }),
+              200,
+            ),
+          );
+
+          await expectLater(
+            verify.resolve(attestationId: 'test-id', attestationJWT: ''),
+            throwsA(isA<AttestationNotFound>()),
+          );
+
+          verifyNever(
+            mockHttpClient.get(
+              argThat(
+                predicate<Uri>((uri) => uri.path.contains('/attestation/')),
+              ),
+            ),
+          );
+        },
+      );
+
       test('should use v1 lookup when no JWT is provided', () async {
         // Arrange
         const attestationId = 'test-id';

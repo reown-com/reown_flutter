@@ -41,6 +41,15 @@ class Verify implements IVerify {
     String? encryptedId,
   }) async {
     try {
+      // An empty attestation means the relay has no attestation for this
+      // message. Like the JS SDK, resolve to unknown without the v1 lookup.
+      if (attestationJWT != null && attestationJWT.isEmpty) {
+        throw AttestationNotFound(
+          code: 404,
+          message: 'No attestation for this message',
+        );
+      }
+
       // resolve v2: the attestation is bound to the encrypted relay message
       final hasAttestationJWT = (attestationJWT ?? '').isNotEmpty;
       final v2Response = await resolveV2(encryptedId, attestationJWT);

@@ -1,6 +1,7 @@
 ## 1.5.3
 
 - Fixed Verify v2 always resolving to `unknown` ([#458](https://github.com/reown-com/reown_flutter/issues/458)): the attestation JWT `id` claim is now matched against the hash of the encrypted relay message, as the Verify server computes it, instead of the hash of the decrypted payload (regression from [#444](https://github.com/reown-com/reown_flutter/pull/444) in 1.5.2). `IVerify.resolve` takes a new optional `encryptedId`; the v1 lookup still uses `attestationId` (decrypted payload hash).
+- An empty attestation from the relay now resolves to `unknown` without the Verify v1 lookup, matching the JS SDK.
 - Request handlers registered on the pairing can take the encrypted relay message as an optional fifth argument (`EncryptedMessageRequestFunction`). Existing four-argument handlers are unchanged.
 - Allowed `package_info_plus` 10.x.
 
