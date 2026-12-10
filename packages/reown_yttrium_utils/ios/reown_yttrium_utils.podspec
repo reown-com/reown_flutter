@@ -15,7 +15,9 @@ A new Flutter plugin project.
   s.source           = { :path => '.' }
   s.source_files = 'reown_yttrium_utils/Sources/reown_yttrium_utils/**/*.swift'
   s.dependency 'Flutter'
-  # Keep in step with the Yttrium version in reown_yttrium_utils/Package.swift.
+  # Frozen at 0.10.59, the last YttriumUtilsWrapper published to CocoaPods trunk. Newer Yttrium
+  # versions ship only through Swift Package Manager (reown_yttrium_utils/Package.swift), so the
+  # two versions differ on purpose. scripts/update-yttrium.sh doesn't touch this pin.
   s.dependency 'YttriumUtilsWrapper', '0.10.59'
   # For local development, comment out version constraint
   #s.dependency 'YttriumUtilsWrapper'

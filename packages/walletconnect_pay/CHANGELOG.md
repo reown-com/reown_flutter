@@ -1,3 +1,7 @@
+## 1.2.1
+
+- iOS: bumped Yttrium to 0.10.61 for Swift Package Manager. Yttrium 0.10.61 no longer ships the YttriumUtils binary target, so apps that use this plugin through Swift Package Manager stop downloading it (about 450 MB). CocoaPods keeps YttriumWrapper 0.10.59, the last version published to trunk.
+
 ## 1.2.0
 
 - iOS: add Swift Package Manager support. The plugin now ships `ios/walletconnect_pay/Package.swift` (Yttrium 0.10.59) and still ships the podspec (YttriumWrapper 0.10.59), so apps work with either dependency manager.
