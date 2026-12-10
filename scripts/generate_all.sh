@@ -13,14 +13,6 @@ sh generate_files.sh
 cd ..
 cd ..
 
-echo "******* GENERATING YTTRIUM *******"
-
-cd packages/reown_yttrium/
-sh generate_files.sh
-
-cd ..
-cd ..
-
 echo "******* GENERATING CORE *******"
 
 cd packages/reown_core/
