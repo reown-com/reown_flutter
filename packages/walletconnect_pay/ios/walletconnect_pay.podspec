@@ -15,7 +15,9 @@ A new Flutter plugin project.
   s.source           = { :path => '.' }
   s.source_files = 'walletconnect_pay/Sources/walletconnect_pay/**/*.swift'
   s.dependency 'Flutter'
-  # Keep in step with the Yttrium version in walletconnect_pay/Package.swift.
+  # Frozen at 0.10.59, the last YttriumWrapper published to CocoaPods trunk. Newer Yttrium
+  # versions ship only through Swift Package Manager (walletconnect_pay/Package.swift), so the
+  # two versions differ on purpose. scripts/update-yttrium.sh doesn't touch this pin.
   s.dependency 'YttriumWrapper', '0.10.59'
   s.platform = :ios, '13.0'
 

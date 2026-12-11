@@ -1,3 +1,9 @@
+## 0.0.5
+
+- iOS (Swift Package Manager): Yttrium 0.10.61 no longer ships a YttriumUtils product, so the plugin's `Package.swift` now declares it: the `libyttrium-utils.xcframework.zip` binary from the 0.10.61 release assets, plus that release's `YttriumUtils.swift` bindings, vendored in `Sources/YttriumUtils`. `scripts/update-yttrium.sh` updates both together, along with `walletconnect_pay`'s Yttrium version.
+- iOS (CocoaPods): stays on YttriumUtilsWrapper 0.10.59, the last version published to trunk.
+- Marked as `publish_to: none`; the package is used only by the sample wallet.
+
 ## 0.0.4
 
 - iOS: add Swift Package Manager support. The plugin now ships `ios/reown_yttrium_utils/Package.swift` and still ships the podspec, so apps work with either dependency manager.
