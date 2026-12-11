@@ -23,17 +23,20 @@ The plugin implements the following Ethereum standards:
 
 ## Installation
 
-Add the following to your `pubspec.yaml`:
+This plugin is not published to pub.dev (`publish_to: none`). It is used only by the WalletKit sample wallet, through a path dependency:
 
 ```yaml
 dependencies:
-  reown_yttrium_utils: ^0.0.1
+  reown_yttrium_utils:
+    path: ../../reown_yttrium_utils/
 ```
+
+On iOS, the Swift Package Manager manifest downloads the Yttrium Utils binary from the Yttrium release assets and vendors the matching `YttriumUtils.swift` bindings. Update both with `scripts/update-yttrium.sh <version>` from the repo root. CocoaPods stays on `YttriumUtilsWrapper` 0.10.59.
 
 ## Platform Requirements
 
 - iOS: 13.0 or higher
-- Android: API level 21 or higher
+- Android: API level 23 or higher
 
 ## Usage
 
