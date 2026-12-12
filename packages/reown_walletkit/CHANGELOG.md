@@ -1,3 +1,7 @@
+## 1.5.3
+
+- Dependency updates (`reown_core` 1.5.3, `reown_sign` 1.4.3): fixed Verify v2 always resolving to `unknown`, including for scam-flagged origins ([#458](https://github.com/reown-com/reown_flutter/issues/458), regression from [#444](https://github.com/reown-com/reown_flutter/pull/444)).
+
 ## 1.5.2
 
 - Dependency updates (`reown_core` 1.5.2, `reown_sign` 1.4.2): verify context fixes for link mode and Verify v2 attestation validation.

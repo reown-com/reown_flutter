@@ -162,6 +162,19 @@ sealed class ReceiverPublicKey with _$ReceiverPublicKey {
       _$ReceiverPublicKeyFromJson(json);
 }
 
+/// A request handler that also receives the encrypted relay message as it was
+/// received (`encryptedMessage`), on top of the attestation and transport type.
+/// It can be passed wherever a request handler is registered; the pairing
+/// passes the fifth argument to handlers of this type only.
+typedef EncryptedMessageRequestFunction =
+    Function(
+      String topic,
+      JsonRpcRequest request, [
+      String? attestation,
+      TransportType transportType,
+      String? encryptedMessage,
+    ]);
+
 class RegisteredFunction {
   String method;
   Function(String, JsonRpcRequest, [String?, TransportType]) function;
