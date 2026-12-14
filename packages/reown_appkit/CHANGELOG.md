@@ -1,6 +1,7 @@
 ## 1.9.3
 
 - Phantom: open connect, sign and disconnect requests through `https://phantom.com/ul/v1/...` universal links instead of `phantom.app`. Phantom no longer serves an Apple app-site association for `phantom.app`, so on iOS those links opened the browser and never returned to the dApp. Cached Phantom listings also pick up the new host.
+- Phantom: always build requests from the universal link, as Phantom's docs require. The unused custom-scheme (`phantom://`) path, which would have thrown a `FormatException`, is removed.
 
 ## 1.9.2
 

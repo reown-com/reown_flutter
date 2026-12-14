@@ -14,13 +14,8 @@ void main() {
   const redirectLink = 'https://appkit-lab.reown.com/flutter_appkit';
 
   PhantomHelper buildHelper() {
-    final linkModeUrl = PhantomUtils.defaultListingData.linkMode;
     return PhantomHelper(
-      redirect: Redirect(
-        native: 'phantom://',
-        universal: linkModeUrl,
-        linkMode: true,
-      ),
+      universalLink: PhantomUtils.defaultListingData.linkMode!,
       appUrl: appUrl,
       redirectLink: redirectLink,
       core: ReownCore(projectId: projectId, memoryStore: true),
@@ -31,7 +26,7 @@ void main() {
     expect(PhantomUtils.defaultListingData.linkMode, 'https://phantom.com');
   });
 
-  group('PhantomHelper with link mode', () {
+  group('PhantomHelper universal links', () {
     test('buildConnectionUri targets phantom.com/ul/v1/connect', () {
       final uri = buildHelper().buildConnectionUri();
 
