@@ -33,7 +33,7 @@ find "$TARGET_DIR/flows" -maxdepth 1 -type f -name 'pay_*.yaml' -delete
 find "$TARGET_DIR/scripts" -maxdepth 1 -type f -name '*.js' -delete
 
 # Download and extract the archive. codeload accepts branches, tags, and commit SHAs.
-curl -fsSL "https://codeload.github.com/$REPO/tar.gz/$REF" | tar -xz -C "$TMP_DIR"
+curl --proto '=https' --tlsv1.2 -fsSL "https://codeload.github.com/$REPO/tar.gz/$REF" | tar -xz -C "$TMP_DIR"
 
 SRC_DIR="$(find "$TMP_DIR" -type d -path '*/maestro/pay-tests/.maestro' | head -1)"
 if [ -z "$SRC_DIR" ]; then

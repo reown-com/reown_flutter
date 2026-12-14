@@ -15,25 +15,12 @@ on:
       bundle-id:
         required: true
         type: string
-      apple-app-id-secret:
-        required: true
-        type: string
       testflight-url:
-        required: true
-        type: string
-      project-id-secret:
-        required: true
-        type: string
-      sentry-dsn-secret:
         required: true
         type: string
       sentry-env-var:
         required: true
         type: string
-      wcp-api-key-secret:
-        required: false
-        type: string
-        default: ''
       app-description:
         required: true
         type: string
@@ -46,6 +33,33 @@ on:
         required: false
         type: string
         default: 'pubspec.yaml'
+    # Passed explicitly by the caller (no `secrets: inherit`), so this
+    # workflow only receives the secrets it uses.
+    secrets:
+      PROJECT_ID:
+        required: true
+      SENTRY_DSN:
+        required: true
+      WCP_API_KEY:
+        required: false
+      APPLE_APP_ID:
+        required: true
+      APPLE_ID:
+        required: true
+      APPLE_ISSUER_ID:
+        required: true
+      APP_STORE_CONNECT_KEY:
+        required: true
+      APP_STORE_KEY_ID:
+        required: true
+      MATCH_GIT_URL:
+        required: true
+      MATCH_PASSWORD:
+        required: true
+      MATCH_SSH_KEY:
+        required: true
+      SLACK_WEBHOOK_URL:
+        required: true
 
 permissions:
   contents: read
@@ -57,7 +71,7 @@ jobs:
     runs-on: xcode-27-xlarge
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Before `flutter build ios --config-only`, which runs `pod install`.
       - name: Select Xcode 27 (iOS 27 SDK)
@@ -71,7 +85,7 @@ jobs:
           ssh-private-key: ${{ secrets.MATCH_SSH_KEY }}
 
       - name: Cache
-        uses: actions/cache@v3
+        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3.5.0
         with:
           path: |
             .build
@@ -88,9 +102,9 @@ jobs:
       - name: Build App
         working-directory: ${{ inputs.working-directory }}
         env:
-          PROJECT_ID: ${{ secrets[inputs.project-id-secret] }}
-          SENTRY_DSN: ${{ secrets[inputs.sentry-dsn-secret] }}
-          WCP_API_KEY: ${{ secrets[inputs.wcp-api-key-secret] }}
+          PROJECT_ID: ${{ secrets.PROJECT_ID }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          WCP_API_KEY: ${{ secrets.WCP_API_KEY }}
         run: |
           VERSION=$(grep "^version: " ${{ inputs.pubspec-path }} | cut -d' ' -f2 | cut -d'+' -f1 | cut -d'-' -f1)
 
@@ -116,13 +130,15 @@ jobs:
           RELEASE_NOTES: "${{ inputs.release-notes != '' && inputs.release-notes || format('Branch: {0}', github.ref_name) }}"
           BUNDLE_ID: ${{ inputs.bundle-id }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_ID: ${{ secrets[inputs.apple-app-id-secret] }}
-          PROJECT_ID: ${{ secrets[inputs.project-id-secret] }}
+          APPLE_APP_ID: ${{ secrets.APPLE_APP_ID }}
+          PROJECT_ID: ${{ secrets.PROJECT_ID }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
           APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
           APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
           APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
           MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+          # Install exactly what fastlane/Gemfile.lock pins; fail if it's stale.
+          BUNDLE_FROZEN: 'true'
         working-directory: fastlane
         run: |
           VERSION=$(grep "^version: " ../${{ inputs.working-directory }}/${{ inputs.pubspec-path }} | cut -d' ' -f2 | cut -d'+' -f1 | cut -d'-' -f1)
@@ -134,7 +150,7 @@ jobs:
 
       - name: Send Slack notification
         if: always() && !cancelled()
-        uses: slackapi/slack-github-action@v2.1.0
+        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
