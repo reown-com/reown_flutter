@@ -5,7 +5,7 @@
 
 set -euo pipefail
 
-REF="${1:-390045a88d335d438c972b422090144158df6823}"
+REF="${1:-7f62bf723c9f8fe83af79088f06d1f44b6d61f8c}"
 REPO="WalletConnect/actions"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(dirname "$SCRIPT_DIR")"
