@@ -77,7 +77,9 @@ class PhantomService implements IPhantomService {
         : _metadata.redirect?.native;
 
     _phantomHelper = PhantomHelper(
-      redirect: walletMetadata.metadata.redirect!,
+      universalLink:
+          _phantomWalletData!.listing.linkMode ??
+          PhantomUtils.defaultListingData.linkMode!,
       appUrl: _metadata.url,
       redirectLink: dappRedirect ?? '',
       core: _core,

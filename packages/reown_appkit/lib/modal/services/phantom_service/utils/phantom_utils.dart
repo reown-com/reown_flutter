@@ -12,12 +12,12 @@ class PhantomUtils {
   static final Map<String, dynamic> defaultWalletData = {
     'id': walletId,
     'name': 'Phantom',
-    'homepage': 'https://phantom.app/',
+    'homepage': 'https://phantom.com/',
     'image_id': 'b6ec7b81-bb4f-427d-e290-7631e6e50d00',
     'order': 210,
     'mobile_link': 'phantom://',
     'desktop_link': null,
-    'link_mode': 'https://phantom.app',
+    'link_mode': 'https://phantom.com',
     'webapp_link': null,
     'app_store':
         'https://apps.apple.com/us/app/phantom-crypto-wallet/id1598432977',
