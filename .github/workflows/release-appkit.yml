@@ -38,11 +38,15 @@ jobs:
       flavor: ${{ inputs.release-type }}
       firebase-app-id: ${{ inputs.release-type == 'internal' && vars.FIREBASE_DAPP_ID_INTERNAL || vars.FIREBASE_DAPP_ID }}
       firebase-url: ${{ inputs.release-type == 'internal' && vars.FIREBASE_URL_DAPP_INTERNAL || vars.FIREBASE_URL_DAPP }}
-      project-id-secret: 'DAPP_PROJECT_ID'
-      sentry-dsn-secret: ${{ inputs.release-type == 'internal' && 'DAPP_SENTRY_DSN' || 'DAPP_SENTRY_DSN_PROD' }}
       sentry-env-var: 'DAPP_SENTRY_DSN'
       release-notes: ${{ inputs.release-notes }}
-    secrets: inherit
+    secrets:
+      PROJECT_ID: ${{ secrets.DAPP_PROJECT_ID }}
+      SENTRY_DSN: ${{ inputs.release-type == 'internal' && secrets.DAPP_SENTRY_DSN || secrets.DAPP_SENTRY_DSN_PROD }}
+      GSA_KEY: ${{ secrets.GSA_KEY }}
+      SECRETS_FILE: ${{ secrets.SECRETS_FILE }}
+      KEYSTORE: ${{ secrets.KEYSTORE }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
   ios:
     if: inputs.platform == 'ios' || inputs.platform == 'both'
@@ -52,11 +56,19 @@ jobs:
       working-directory: 'packages/reown_appkit/example/base'
       flavor: ${{ inputs.release-type }}
       bundle-id: ${{ inputs.release-type == 'internal' && 'com.walletconnect.flutterdapp.internal' || 'com.walletconnect.flutterdapp' }}
-      apple-app-id-secret: ${{ inputs.release-type == 'internal' && 'APPLE_DAPP_ID_INTERNAL' || 'APPLE_DAPP_ID' }}
       testflight-url: ${{ inputs.release-type == 'internal' && vars.TESTFLIGHT_URL_DAPP_INTERNAL || vars.TESTFLIGHT_URL_DAPP }}
-      project-id-secret: 'DAPP_PROJECT_ID'
-      sentry-dsn-secret: ${{ inputs.release-type == 'internal' && 'DAPP_SENTRY_DSN' || 'DAPP_SENTRY_DSN_PROD' }}
       sentry-env-var: 'DAPP_SENTRY_DSN'
       app-description: 'AppKit sample app'
       release-notes: ${{ inputs.release-notes }}
-    secrets: inherit
+    secrets:
+      PROJECT_ID: ${{ secrets.DAPP_PROJECT_ID }}
+      SENTRY_DSN: ${{ inputs.release-type == 'internal' && secrets.DAPP_SENTRY_DSN || secrets.DAPP_SENTRY_DSN_PROD }}
+      APPLE_APP_ID: ${{ inputs.release-type == 'internal' && secrets.APPLE_DAPP_ID_INTERNAL || secrets.APPLE_DAPP_ID }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
+      APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+      APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+      MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      MATCH_SSH_KEY: ${{ secrets.MATCH_SSH_KEY }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
