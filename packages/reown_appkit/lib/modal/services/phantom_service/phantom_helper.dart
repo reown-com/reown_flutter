@@ -83,7 +83,7 @@ class PhantomHelper {
 
   /// Generate an URL to connect to Phantom Wallet
   Uri buildConnectionUri({String? cluster}) {
-    // https://phantom.app/ul/<version>/<method>
+    // https://phantom.com/ul/<version>/<method>
     // phantom://<version>/<method>
     return Uri(
       scheme: _scheme,

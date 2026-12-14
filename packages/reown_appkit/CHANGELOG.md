@@ -1,3 +1,7 @@
+## 1.9.3
+
+- Phantom: open connect, sign and disconnect requests through `https://phantom.com/ul/v1/...` universal links instead of `phantom.app`. Phantom no longer serves an Apple app-site association for `phantom.app`, so on iOS those links opened the browser and never returned to the dApp. Cached Phantom listings also pick up the new host.
+
 ## 1.9.2
 
 - Dependency updates (`reown_core` 1.5.3, `reown_sign` 1.4.3): fixed Verify v2 always resolving to `unknown` ([#458](https://github.com/reown-com/reown_flutter/issues/458), regression from [#444](https://github.com/reown-com/reown_flutter/pull/444)).
