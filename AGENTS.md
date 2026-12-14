@@ -52,7 +52,6 @@ reown_flutter/
 │   ├── reown_sign/          # Sign protocol implementation
 │   ├── reown_walletkit/     # Wallet-side implementation
 │   ├── reown_appkit/        # Full-featured UI toolkit
-│   ├── reown_yttrium/       # Chain abstraction layer (early access)
 │   ├── reown_yttrium_utils/ # Yttrium utilities
 │   ├── reown_cli/           # Command-line tool
 │   ├── walletconnect_pay/   # Payment protocol
@@ -67,7 +66,6 @@ reown_flutter/
 The packages follow a dependency hierarchy:
 
 **Independent packages** (no internal reown dependencies):
-- **reown_yttrium**: Chain abstraction layer (ERC-4337, ERC-7702 support)
 - **walletconnect_pay**: Payment protocol implementation
 - **reown_cli**: Command-line tool
 - **pos_client**: Point of sale SDK
@@ -75,7 +73,7 @@ The packages follow a dependency hierarchy:
 **Dependent chain**:
 
 1. **reown_core** (Foundation)
-   - Depends on: `reown_yttrium`
+   - No internal reown dependencies (no Yttrium dependency)
    - Provides: networking, cryptography, storage, message serialization
 
 2. **reown_sign** (Protocol Layer)
@@ -127,13 +125,6 @@ Full-featured UI toolkit:
 - Comprehensive modal components
 - Asset caching (`cached_network_image`)
 - Shimmer loading effects
-
-#### reown_yttrium
-Chain abstraction layer (early access):
-- Smart account functionality (ERC-4337, ERC-7702)
-- Native platform plugins (Android/iOS)
-- `freezed` for immutable models
-- `eth_sig_util_plus` for signature utilities
 
 #### walletconnect_pay
 Payment protocol plugin:
@@ -231,16 +222,14 @@ Packages are published via GitHub Actions workflow (`.github/workflows/publish-p
 **Publishing Order** (due to dependencies):
 
 Independent packages (run in parallel):
-- `reown_yttrium`
 - `walletconnect_pay`
 - `reown_cli`
 - `pos_client`
 
 Dependent chain:
-1. `reown_yttrium` → `reown_core` (core depends on yttrium)
-2. `reown_core` → `reown_sign` (sign depends on core)
-3. `reown_sign` → `reown_appkit` (appkit depends on core, sign)
-4. `reown_sign` + `walletconnect_pay` → `reown_walletkit` (walletkit depends on core, sign, walletconnect_pay)
+1. `reown_core` → `reown_sign` (sign depends on core)
+2. `reown_sign` → `reown_appkit` (appkit depends on core, sign)
+3. `reown_sign` + `walletconnect_pay` → `reown_walletkit` (walletkit depends on core, sign, walletconnect_pay)
 
 Note: `reown_appkit` and `reown_walletkit` are independent and can be published in parallel after `reown_sign`.
 
@@ -409,7 +398,6 @@ Several packages depend on **Yttrium**, a Rust-based library that provides chain
 
 | Package | iOS (Swift Package Manager) | iOS (CocoaPods, frozen) | Android (Gradle) |
 |---------|-----------------------------|-------------------------|------------------|
-| `reown_yttrium` | — (no `Package.swift`) | `packages/reown_yttrium/ios/reown_yttrium.podspec` → `YttriumWrapper` | `packages/reown_yttrium/android/build.gradle` |
 | `reown_yttrium_utils` | `packages/reown_yttrium_utils/ios/reown_yttrium_utils/Package.swift` → vendored `YttriumUtils` (release assets) | `packages/reown_yttrium_utils/ios/reown_yttrium_utils.podspec` → `YttriumUtilsWrapper` 0.10.59 | `packages/reown_yttrium_utils/android/build.gradle` |
 | `walletconnect_pay` | `packages/walletconnect_pay/ios/walletconnect_pay/Package.swift` → `yttrium` package, `Yttrium` product | `packages/walletconnect_pay/ios/walletconnect_pay.podspec` → `YttriumWrapper` 0.10.59 | `packages/walletconnect_pay/android/build.gradle` → `yttrium-wcpay` |
 
@@ -429,7 +417,6 @@ Edit the `build.gradle` file for the relevant package and change the version in 
 
 | Package | File | Dependency |
 |---------|------|------------|
-| `reown_yttrium` | `packages/reown_yttrium/android/build.gradle` | `com.github.reown-com.yttrium:yttrium:X.Y.Z` |
 | `reown_yttrium_utils` | `packages/reown_yttrium_utils/android/build.gradle` | `com.github.reown-com.yttrium:yttrium-utils:X.Y.Z` |
 | `walletconnect_pay` | `packages/walletconnect_pay/android/build.gradle` | `com.github.reown-com.yttrium:yttrium-wcpay:X.Y.Z` |
 
@@ -548,8 +535,8 @@ Semantic versioning: `MAJOR.MINOR.PATCH`
 Packages must be published in dependency order:
 
 1. Independent packages first (can run in parallel):
-   - `reown_yttrium`, `walletconnect_pay`, `reown_cli`, `pos_client`
-2. Foundation package: `reown_core` (waits for `reown_yttrium`)
+   - `walletconnect_pay`, `reown_cli`, `pos_client`
+2. Foundation package: `reown_core`
 3. Protocol package: `reown_sign` (waits for `reown_core`)
 4. Application packages (can run in parallel after `reown_sign`):
    - `reown_appkit` (depends on `reown_core`, `reown_sign`)

@@ -43,14 +43,6 @@ on:
         options:
           - "true"
           - "false"
-      yttrium:
-        description: "Publish Yttrium?"
-        required: false
-        default: "false"
-        type: choice
-        options:
-          - "true"
-          - "false"
       pos:
         description: "Publish POS?"
         required: false
@@ -100,7 +92,7 @@ jobs:
 
   publish-core:
     name: Publish reown_core
-    needs: [create-branch, publish-yttrium]
+    needs: [create-branch]
     runs-on: ubuntu-latest
     outputs:
       package_version: ${{ steps.get_version.outputs.version }}
@@ -127,38 +119,6 @@ jobs:
       - name: Install yq
         if: github.event.inputs.core == 'true'
         run: sudo wget https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -O /usr/bin/yq && sudo chmod +x /usr/bin/yq
-
-      - name: Update reown_yttrium dependency in reown_core/pubspec.yaml
-        if: github.event.inputs.core == 'true' && github.event.inputs.yttrium == 'true' && needs.publish-yttrium.outputs.package_version != ''
-        working-directory: packages/reown_core
-        run: |
-          YTTRIUM_VERSION=${{ needs.publish-yttrium.outputs.package_version }}
-          echo "Updating reown_yttrium dependency to ^$YTTRIUM_VERSION in reown_core/pubspec.yaml"
-          yq e ".dependencies.reown_yttrium = \"^$YTTRIUM_VERSION\"" -i pubspec.yaml
-
-      - name: Commit and push pubspec.yaml changes for reown_core
-        if: github.event.inputs.core == 'true' && github.event.inputs.yttrium == 'true' && needs.publish-yttrium.outputs.package_version != ''
-        run: |
-          git config --global user.name 'github-actions[bot]'
-          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
-          cd packages/reown_core
-          # Check if there are changes to commit to prevent empty commits
-          if [[ -n $(git status -s pubspec.yaml) ]]; then
-            git add pubspec.yaml
-            git commit -m "ci(reown_core): Update reown_yttrium to ^${{ needs.publish-yttrium.outputs.package_version }} [skip ci]"
-            # Parallel package jobs push to the same release branch; rebase-retry to
-            # avoid non-fast-forward rejections (e.g. the walletkit/appkit race).
-            for attempt in 1 2 3 4 5; do
-              if git pull --rebase origin ${{ needs.create-branch.outputs.branch_name }} && git push origin ${{ needs.create-branch.outputs.branch_name }}; then
-                break
-              fi
-              if [[ $attempt -eq 5 ]]; then echo "Failed to push after 5 attempts"; exit 1; fi
-              echo "Push rejected (concurrent update on release branch), retrying ($attempt)..."
-              sleep $((RANDOM % 4 + 2))
-            done
-          else
-            echo "No changes to commit in reown_core/pubspec.yaml"
-          fi
 
       - name: Get package version from reown_core/pubspec.yaml
         if: github.event.inputs.core == 'true'
@@ -611,97 +571,6 @@ jobs:
           payload: |
             text: "*reown_walletkit*: ^${{ steps.get_version.outputs.version }} has been published: https://pub.dev/packages/reown_walletkit"
 
-  publish-yttrium:
-    name: Publish reown_yttrium
-    needs: [create-branch] # Not really needed in this package but still used in case is needed in the future
-    runs-on: ubuntu-latest
-    outputs:
-      package_version: ${{ steps.get_version.outputs.version }}
-    steps:
-      - name: Check if reown_yttrium should be published
-        if: github.event.inputs.yttrium == 'false'
-        run: |
-          echo "Skipping reown_yttrium publishing because input was false."
-        continue-on-error: false
-
-      - name: Checkout code
-        if: github.event.inputs.yttrium == 'true'
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.create-branch.outputs.branch_name }} # Not really needed in this package but still used in case is needed in the future
-          fetch-depth: 0 # Required for git push
-
-      - name: Set up Flutter
-        if: github.event.inputs.yttrium == 'true'
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.50.1"
-
-      - name: Install yq
-        if: github.event.inputs.yttrium == 'true'
-        run: sudo wget https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -O /usr/bin/yq && sudo chmod +x /usr/bin/yq
-
-      - name: Get package version from reown_yttrium/pubspec.yaml
-        if: github.event.inputs.yttrium == 'true'
-        id: get_version
-        working-directory: packages/reown_yttrium
-        run: echo "version=$(yq e '.version' pubspec.yaml)" >> $GITHUB_OUTPUT
-
-      - name: Run generate_files.sh for reown_yttrium
-        if: github.event.inputs.yttrium == 'true'
-        working-directory: packages/reown_yttrium
-        run: |
-          chmod +x generate_files.sh
-          sh ./generate_files.sh
-
-      - name: Check Publish Warnings
-        if: github.event.inputs.yttrium == 'true'
-        shell: bash
-        run: |
-          set -o pipefail
-
-          OUTPUT=$(flutter pub publish --dry-run 2>&1 || true)
-          echo "$OUTPUT"
-
-          if echo "$OUTPUT" | grep -iE "^Error:|validation.*error|validation.*failed"; then
-            echo "❌ Real error(s) detected in pub publish dry-run"
-            exit 1
-          else
-            echo "✅ No real errors, only warnings (e.g. missing CHANGELOG.md)"
-          fi
-
-      - name: Configure pub.dev credentials
-        if: github.event.inputs.yttrium == 'true'
-        env:
-          PUB_CREDENTIALS: ${{ secrets.PUB_CREDENTIALS }}
-        run: |
-          mkdir -p $HOME/.config/dart
-          (umask 077; printf '%s' "$PUB_CREDENTIALS" > $HOME/.config/dart/pub-credentials.json)
-
-      - name: Publish reown_yttrium to pub.dev
-        if: github.event.inputs.yttrium == 'true'
-        working-directory: packages/reown_yttrium
-        run: flutter pub publish --force
-
-      - name: Remove pub.dev credentials
-        if: always() && github.event.inputs.yttrium == 'true'
-        run: rm -f $HOME/.config/dart/pub-credentials.json
-
-      - name: Wait for reown_yttrium to be available on pub.dev
-        if: github.event.inputs.yttrium == 'true'
-        run: |
-          chmod +x .github/scripts/wait_for_package.sh
-          .github/scripts/wait_for_package.sh reown_yttrium ${{ steps.get_version.outputs.version }}
-
-      - name: Post a message in a channel
-        uses: slackapi/slack-github-action@v2.1.0
-        if: github.event.inputs.yttrium == 'true'
-        with:
-          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
-          webhook-type: incoming-webhook
-          payload: |
-            text: "*reown_yttrium*: ^${{ steps.get_version.outputs.version }} has been published: https://pub.dev/packages/reown_yttrium"
-
   publish-cli:
     name: Publish reown_cli
     needs: [create-branch] # Not really needed in this package but still used in case is needed in the future
@@ -985,13 +854,12 @@ jobs:
         publish-sign,
         publish-appkit,
         publish-walletkit,
-        publish-yttrium,
         publish-cli,
         publish-pos,
         publish-walletconnect-pay,
       ]
     runs-on: ubuntu-latest
-    if: always() && (needs.publish-core.result == 'success' || needs.publish-sign.result == 'success' || needs.publish-appkit.result == 'success' || needs.publish-walletkit.result == 'success' || needs.publish-yttrium.result == 'success' || needs.publish-cli.result == 'success' || needs.publish-pos.result == 'success' || needs.publish-walletconnect-pay.result == 'success')
+    if: always() && (needs.publish-core.result == 'success' || needs.publish-sign.result == 'success' || needs.publish-appkit.result == 'success' || needs.publish-walletkit.result == 'success' || needs.publish-cli.result == 'success' || needs.publish-pos.result == 'success' || needs.publish-walletconnect-pay.result == 'success')
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -1031,7 +899,6 @@ jobs:
             if [[ "${{ github.event.inputs.sign }}" == 'true' ]]; then echo "- reown_sign"; fi
             if [[ "${{ github.event.inputs.appkit }}" == 'true' ]]; then echo "- reown_appkit"; fi
             if [[ "${{ github.event.inputs.walletkit }}" == 'true' ]]; then echo "- reown_walletkit"; fi
-            if [[ "${{ github.event.inputs.yttrium }}" == 'true' ]]; then echo "- reown_yttrium"; fi
             if [[ "${{ github.event.inputs.cli }}" == 'true' ]]; then echo "- reown_cli"; fi
             if [[ "${{ github.event.inputs.pos }}" == 'true' ]]; then echo "- pos_client"; fi
             if [[ "${{ github.event.inputs.walletconnect_pay }}" == 'true' ]]; then echo "- walletconnect_pay"; fi
