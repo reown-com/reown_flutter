@@ -78,7 +78,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Enable KVM
         run: |
@@ -87,7 +87,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Install Java 17
-        uses: actions/setup-java@e9fbacdec3bb3b6036605a3e6f7995d66773a8c6 # v3.14.2
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'zulu'
           java-version: '21'
@@ -101,10 +101,10 @@ jobs:
       # Same Gradle/Pub caches as ci_e2e_pay_tests.yml (written only from the
       # default branch).
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Cache Pub
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.pub-cache
           key: ${{ runner.os }}-pub-${{ hashFiles('packages/reown_walletkit/example/pubspec.lock', 'packages/reown_appkit/example/base/pubspec.lock') }}
@@ -152,13 +152,13 @@ jobs:
             --split-per-abi
 
       - name: Install Maestro CLI
-        uses: WalletConnect/actions/maestro/setup@390045a88d335d438c972b422090144158df6823
+        uses: WalletConnect/actions/maestro/setup@5abb91ec469d7cda794621bf8aabd220e10acb12
         with:
           # Same pinned version as the Pay suite.
           version: '2.10.0'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           # Override the action's default `packages` ("tools platform-tools"):
           # `sdkmanager tools` fails since Google removed that package.
@@ -200,7 +200,7 @@ jobs:
 
       - name: Upload debug artifacts
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: connect-tests-debug-android
           path: |
@@ -220,7 +220,7 @@ jobs:
       # The full logcat is large and only useful when something failed.
       - name: Upload full logcat
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: connect-tests-full-logcat-android
           path: /tmp/e2e-artifacts/full-logcat.txt
@@ -229,7 +229,7 @@ jobs:
 
       - name: Send Slack notification
         if: failure() && github.event_name != 'pull_request'
-        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -293,7 +293,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Select Xcode 27 (iOS 27 SDK)
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
@@ -390,7 +390,7 @@ jobs:
           for PID in "${PIDS[@]}"; do wait "$PID"; done
 
       - name: Install Maestro CLI
-        uses: WalletConnect/actions/maestro/setup@390045a88d335d438c972b422090144158df6823
+        uses: WalletConnect/actions/maestro/setup@5abb91ec469d7cda794621bf8aabd220e10acb12
         with:
           # Same pinned version as the Pay suite (multi-device --shard-split).
           version: '2.10.0'
@@ -434,7 +434,7 @@ jobs:
 
       - name: Upload debug artifacts
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: connect-tests-debug-ios
           path: |
@@ -454,7 +454,7 @@ jobs:
       # The app syslog is only useful when something failed.
       - name: Upload iOS syslog
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: connect-tests-ios-syslog
           path: /tmp/e2e-artifacts/ios-syslog-*.log
@@ -463,7 +463,7 @@ jobs:
 
       - name: Send Slack notification
         if: failure()
-        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
