@@ -155,7 +155,7 @@ jobs:
       # earlier run created (kept in `pay-expired-pool` artifacts, hence
       # `actions: read`) and seeds a new one.
       - name: Copy Maestro Pay test flows
-        uses: WalletConnect/actions/maestro/pay-tests@5a9fa5523fa15e82407806076d1c61cb8aa1bd6c
+        uses: WalletConnect/actions/maestro/pay-tests@7f62bf723c9f8fe83af79088f06d1f44b6d61f8c
         with:
           merchant-api-key: ${{ secrets.WPAY_CUSTOMER_KEY_SINGLE_NOKYC }}
           merchant-id: ${{ secrets.WPAY_MERCHANT_ID_SINGLE_NOKYC }}
@@ -425,7 +425,7 @@ jobs:
       # earlier run created (kept in `pay-expired-pool` artifacts, hence
       # `actions: read`) and seeds a new one.
       - name: Copy Maestro Pay test flows
-        uses: WalletConnect/actions/maestro/pay-tests@5a9fa5523fa15e82407806076d1c61cb8aa1bd6c
+        uses: WalletConnect/actions/maestro/pay-tests@7f62bf723c9f8fe83af79088f06d1f44b6d61f8c
         with:
           merchant-api-key: ${{ secrets.WPAY_CUSTOMER_KEY_SINGLE_NOKYC }}
           merchant-id: ${{ secrets.WPAY_MERCHANT_ID_SINGLE_NOKYC }}
