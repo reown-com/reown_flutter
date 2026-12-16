@@ -407,15 +407,19 @@ Several packages depend on **Yttrium**, a Rust-based library that provides chain
 
 **Native Dependency Locations:**
 
-| Package | iOS (CocoaPods) | Android (Gradle) |
-|---------|-----------------|------------------|
-| `reown_yttrium` | `packages/reown_yttrium/ios/reown_yttrium.podspec` → `YttriumWrapper` | `packages/reown_yttrium/android/build.gradle` |
-| `reown_yttrium_utils` | `packages/reown_yttrium_utils/ios/reown_yttrium_utils.podspec` → `YttriumUtilsWrapper` | `packages/reown_yttrium_utils/android/build.gradle` |
-| `walletconnect_pay` | `packages/walletconnect_pay/ios/walletconnect_pay.podspec` → `YttriumWrapper` | `packages/walletconnect_pay/android/build.gradle` → `yttrium-wcpay` |
+| Package | iOS (Swift Package Manager) | iOS (CocoaPods, frozen) | Android (Gradle) |
+|---------|-----------------------------|-------------------------|------------------|
+| `reown_yttrium` | — (no `Package.swift`) | `packages/reown_yttrium/ios/reown_yttrium.podspec` → `YttriumWrapper` | `packages/reown_yttrium/android/build.gradle` |
+| `reown_yttrium_utils` | `packages/reown_yttrium_utils/ios/reown_yttrium_utils/Package.swift` → vendored `YttriumUtils` (release assets) | `packages/reown_yttrium_utils/ios/reown_yttrium_utils.podspec` → `YttriumUtilsWrapper` 0.10.59 | `packages/reown_yttrium_utils/android/build.gradle` |
+| `walletconnect_pay` | `packages/walletconnect_pay/ios/walletconnect_pay/Package.swift` → `yttrium` package, `Yttrium` product | `packages/walletconnect_pay/ios/walletconnect_pay.podspec` → `YttriumWrapper` 0.10.59 | `packages/walletconnect_pay/android/build.gradle` → `yttrium-wcpay` |
 
 **Yttrium Releases:** https://github.com/reown-com/yttrium/releases
 
 **IMPORTANT:** iOS and Android use different Yttrium artifacts with potentially different versions. Always ensure both platforms are using compatible versions that include the required API features.
+
+**CocoaPods is frozen.** CocoaPods trunk is read-only since 2026-12-02, and Yttrium no longer publishes pods. `YttriumWrapper` and `YttriumUtilsWrapper` stay at 0.10.59 (the last versions on trunk), so newer Yttrium versions reach iOS only through Swift Package Manager. The SPM and pod versions differ on purpose; don't bump the podspec pins. Plugin Swift code must keep compiling against both (`#if canImport(YttriumWrapper)` / `#if canImport(YttriumUtilsWrapper)`).
+
+**YttriumUtils is not in the `yttrium` Swift package** (since 0.10.61): SPM downloads every binary target of a package, so shipping Utils there made every Pay-only app download it (~450 MB). Each release instead attaches `libyttrium-utils.xcframework.zip`, its `.sha256` and the matching `YttriumUtils.swift` bindings. `reown_yttrium_utils` declares the binary target itself and vendors the Swift file in `ios/reown_yttrium_utils/Sources/YttriumUtils/`. The binary and the Swift file must come from the same release, or uniffi fails at runtime with `apiChecksumMismatch`.
 
 ### Updating Yttrium Versions
 
@@ -431,41 +435,35 @@ Edit the `build.gradle` file for the relevant package and change the version in 
 
 Android artifacts are hosted on **JitPack** and are usually available immediately after a GitHub release.
 
-#### Step 2: Update iOS (CocoaPods)
+#### Step 2: Update iOS (Swift Package Manager)
 
-Edit the podspec file for the relevant package and change the version in the `s.dependency` line:
-
-| Package | File | Dependency |
-|---------|------|------------|
-| `reown_yttrium` | `packages/reown_yttrium/ios/reown_yttrium.podspec` | `YttriumWrapper` |
-| `reown_yttrium_utils` | `packages/reown_yttrium_utils/ios/reown_yttrium_utils.podspec` | `YttriumUtilsWrapper` |
-| `walletconnect_pay` | `packages/walletconnect_pay/ios/walletconnect_pay.podspec` | `YttriumWrapper` |
-
-**IMPORTANT:** iOS pods must be published to CocoaPods trunk before they can be used. Always verify the version is available before updating:
+Run the helper from the repo root:
 
 ```bash
-# Check available versions on trunk
-pod trunk info YttriumWrapper
-pod trunk info YttriumUtilsWrapper
+./scripts/update-yttrium.sh X.Y.Z
 ```
 
-#### Step 3: Run Pod Install (iOS)
+It reads only the release assets (never the git tag) and:
+- sets `exact: "X.Y.Z"` for the `yttrium` package in `walletconnect_pay`'s `Package.swift`;
+- rewrites the `YttriumUtilsXCFramework` URL and checksum (from the `.sha256` asset) in `reown_yttrium_utils`' `Package.swift`;
+- replaces the vendored `YttriumUtils.swift` with the same release's asset;
+- downloads the Utils zip and checks it against the `.sha256` (pass `--skip-zip-check` to skip the ~450 MB download).
 
-After updating podspecs, reinstall pods in the example app:
+It never touches the podspecs. Keep both `Package.swift` files on the same Yttrium release: the sample wallet links both, and Yttrium builds and releases them together.
+
+Then build the sample wallet with SPM enabled to check the result (it uses both plugins):
 
 ```bash
-cd packages/reown_walletkit/example/ios
-rm Podfile.lock
-pod repo update          # Force refresh the local spec cache
-pod install
+cd packages/reown_walletkit/example
+flutter build ios --simulator --debug --flavor internal --dart-define="PROJECT_ID=..."
 ```
 
 **Common Pitfalls:**
-- If `pod install` can't find the new version, run `pod repo update` first to refresh the local CocoaPods spec cache. The `--repo-update` flag on `pod install` does not always fully refresh the CDN cache.
+- Swift Package Manager needs unique target names across the app's package graph. `yttrium` 0.10.59 and earlier still declare a `YttriumUtils` target, which clashes with `reown_yttrium_utils`' own, so `walletconnect_pay` can't go back below 0.10.61 while `reown_yttrium_utils` vendors Utils.
 - iOS and Android use different Yttrium artifacts with potentially different versions. Always ensure both platforms are using compatible versions that include the required API features.
-- If a feature works on Android but not iOS (or vice versa), check that both platforms are using the same Yttrium version.
+- If a feature works on Android but not iOS (or vice versa), check that both platforms are using the same Yttrium version. On iOS, also check whether the app builds with SPM or CocoaPods: CocoaPods is on 0.10.59.
 
-#### Step 4: Update Dart Models (if API changed)
+#### Step 3: Update Dart Models (if API changed)
 
 If the Yttrium/Pay API adds new fields, update the corresponding Dart model in `packages/walletconnect_pay/lib/models/walletconnect_pay_models.dart` and regenerate:
 
@@ -496,6 +494,10 @@ dependencies {
 **Note:** The local Maven artifact uses a different group ID (`com.github.reown-com`) than the published one (`com.github.reown-com.yttrium`). A simple `resolutionStrategy.force` won't work because the group IDs differ.
 
 #### iOS
+
+With Swift Package Manager, point `reown_yttrium_utils`' `YttriumUtilsXCFramework` target at a local build (`.binaryTarget(name:path:)`, e.g. `target/ios-utils/libyttrium-utils.xcframework` in the Yttrium repo) and copy that build's `yttrium.swift` bindings over `Sources/YttriumUtils/YttriumUtils.swift`. For `walletconnect_pay`, replace the `yttrium` package with `.package(path: "/path/to/yttrium")` after running Yttrium's `scripts/set-up-local-swift-package.sh`. Don't commit either.
+
+With CocoaPods:
 
 1. In the Yttrium repo, modify the podspec (e.g. `YttriumUtilsWrapper.podspec`) to use local paths:
 

@@ -929,12 +929,26 @@ class Pairing implements IPairing {
       final request = JsonRpcRequest.fromJson(data);
 
       if (routerMapRequest.containsKey(request.method)) {
-        routerMapRequest[request.method]!.function(
-          event.topic,
-          request,
-          event.attestation,
-          event.transportType,
-        );
+        final function = routerMapRequest[request.method]!.function;
+        // Handlers that also take the encrypted message (as received) get it
+        // as a fifth argument, e.g. to bind a Verify v2 attestation to it.
+        // Handlers registered with the four-argument signature still work.
+        if (function is EncryptedMessageRequestFunction) {
+          function(
+            event.topic,
+            request,
+            event.attestation,
+            event.transportType,
+            event.message,
+          );
+        } else {
+          function(
+            event.topic,
+            request,
+            event.attestation,
+            event.transportType,
+          );
+        }
       } else {
         _onUnkownRpcMethodRequest(event.topic, request);
       }

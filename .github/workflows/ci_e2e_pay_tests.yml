@@ -2,9 +2,7 @@ name: E2E Pay Tests
 # "(skip-metrics)" tells the E2E KPI job (WalletConnect/actions) to drop this run.
 run-name: "E2E Pay Tests (${{ github.event.inputs.platform || 'both' }})${{ ((github.event_name == 'pull_request' && github.event.pull_request.draft) || (github.event_name == 'workflow_dispatch' && github.ref_name != 'develop')) && ' (skip-metrics)' || '' }}"
 
-permissions:
-  contents: read
-  actions: read # maestro/pay-tests reads earlier pay-expired-pool artifacts
+permissions: {}
 
 on:
   workflow_dispatch:
@@ -50,6 +48,8 @@ jobs:
       group: e2e-faucet-requests
       cancel-in-progress: false
     uses: ./.github/workflows/e2e_balance_check.yml
+    permissions:
+      contents: read
     secrets: inherit
 
   pay-tests-android:
@@ -59,6 +59,9 @@ jobs:
     if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.event.pull_request.draft == false) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.platform != 'ios')) }}
     runs-on: ubuntu-16core
     timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read # maestro/pay-tests reads earlier pay-expired-pool artifacts
     # This leg's own test wallet (see derive-e2e-wallet): runs from other refs
     # queue instead of paying from the same account at the same time. GitHub
     # keeps one pending run per group; a newer one replaces it.
@@ -68,7 +71,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # This leg's account in the mnemonic shared with the other SDK repos
       # (index 5; see the action for the reserved indexes), so no other repo or
@@ -88,14 +91,14 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Install Java 17
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@e9fbacdec3bb3b6036605a3e6f7995d66773a8c6 # v3.14.2
         with:
           distribution: 'zulu'
           java-version: '21'
           architecture: x86_64
 
       - name: Install Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.1"
 
@@ -107,7 +110,7 @@ jobs:
         uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
 
       - name: Cache Pub
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.pub-cache
           key: ${{ runner.os }}-pub-${{ hashFiles('packages/reown_walletkit/example/pubspec.lock') }}
@@ -152,7 +155,7 @@ jobs:
       # earlier run created (kept in `pay-expired-pool` artifacts, hence
       # `actions: read`) and seeds a new one.
       - name: Copy Maestro Pay test flows
-        uses: WalletConnect/actions/maestro/pay-tests@5a9fa5523fa15e82407806076d1c61cb8aa1bd6c
+        uses: WalletConnect/actions/maestro/pay-tests@7f62bf723c9f8fe83af79088f06d1f44b6d61f8c
         with:
           merchant-api-key: ${{ secrets.WPAY_CUSTOMER_KEY_SINGLE_NOKYC }}
           merchant-id: ${{ secrets.WPAY_MERCHANT_ID_SINGLE_NOKYC }}
@@ -165,7 +168,7 @@ jobs:
           version: '2.10.0'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           # Override the action's default `packages` ("tools platform-tools").
           # Google removed the deprecated `tools` package from the SDK repo, so
@@ -174,7 +177,7 @@ jobs:
 
       - name: Run emulator and tests
         id: maestro
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           APP_ID: com.walletconnect.flutterwallet.internal
           APK_PATH: packages/reown_walletkit/example/build/app/outputs/flutter-apk/app-x86_64-internal-release.apk
@@ -226,7 +229,7 @@ jobs:
 
       - name: Upload debug artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pay-tests-debug-android
           path: |
@@ -246,7 +249,7 @@ jobs:
       # The full logcat is large and only useful when something failed.
       - name: Upload full logcat
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pay-tests-full-logcat-android
           path: /tmp/e2e-artifacts/full-logcat.txt
@@ -309,6 +312,9 @@ jobs:
     # Xcode 27 is only on GitHub's xcode-27 preview image (actions/runner-images#14404).
     runs-on: xcode-27-xlarge
     timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read # maestro/pay-tests reads earlier pay-expired-pool artifacts
     # This leg's own test wallet; see pay-tests-android.
     concurrency:
       group: e2e-wallet-flutter-ios
@@ -320,7 +326,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Index 6; see pay-tests-android.
       - name: Derive E2E wallet
@@ -348,7 +354,7 @@ jobs:
           DIR="$RUNNER_TEMP/simslim"
           install_simslim() {
             mkdir -p "$DIR" &&
-              curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
+              curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
                 --connect-timeout 20 --max-time 300 -o "$DIR/simslim.tar.gz" \
                 "https://github.com/MobAI-App/simslim/releases/download/v${SIMSLIM_VERSION}/simslim-v${SIMSLIM_VERSION}-macos-arm64.tar.gz" &&
               echo "$SIMSLIM_SHA256  $DIR/simslim.tar.gz" | shasum -a 256 -c - &&
@@ -369,7 +375,7 @@ jobs:
         run: bash .github/scripts/maestro/boot-simulators.sh
 
       - name: Install Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.1"
 
@@ -419,7 +425,7 @@ jobs:
       # earlier run created (kept in `pay-expired-pool` artifacts, hence
       # `actions: read`) and seeds a new one.
       - name: Copy Maestro Pay test flows
-        uses: WalletConnect/actions/maestro/pay-tests@5a9fa5523fa15e82407806076d1c61cb8aa1bd6c
+        uses: WalletConnect/actions/maestro/pay-tests@7f62bf723c9f8fe83af79088f06d1f44b6d61f8c
         with:
           merchant-api-key: ${{ secrets.WPAY_CUSTOMER_KEY_SINGLE_NOKYC }}
           merchant-id: ${{ secrets.WPAY_MERCHANT_ID_SINGLE_NOKYC }}
@@ -495,7 +501,7 @@ jobs:
 
       - name: Upload debug artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pay-tests-debug-ios
           path: |
@@ -515,7 +521,7 @@ jobs:
       # The app syslog is only useful when something failed.
       - name: Upload iOS syslog
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pay-tests-ios-syslog
           path: /tmp/e2e-artifacts/ios-syslog-*.log

@@ -3,6 +3,8 @@ name: Check Xcode
 on:
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   build:
     runs-on: xcode-27-xlarge

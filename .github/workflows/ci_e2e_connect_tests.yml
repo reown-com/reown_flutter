@@ -78,7 +78,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Enable KVM
         run: |
@@ -87,14 +87,14 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Install Java 17
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@e9fbacdec3bb3b6036605a3e6f7995d66773a8c6 # v3.14.2
         with:
           distribution: 'zulu'
           java-version: '21'
           architecture: x86_64
 
       - name: Install Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.1"
 
@@ -104,7 +104,7 @@ jobs:
         uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
 
       - name: Cache Pub
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.pub-cache
           key: ${{ runner.os }}-pub-${{ hashFiles('packages/reown_walletkit/example/pubspec.lock', 'packages/reown_appkit/example/base/pubspec.lock') }}
@@ -158,7 +158,7 @@ jobs:
           version: '2.10.0'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           # Override the action's default `packages` ("tools platform-tools"):
           # `sdkmanager tools` fails since Google removed that package.
@@ -168,7 +168,7 @@ jobs:
       # (only the failed ones).
       - name: Run emulator and tests
         id: maestro
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           MAESTRO_TAGS: connect
           APP_ID: ${{ env.WALLET_APP_ID }}
@@ -200,7 +200,7 @@ jobs:
 
       - name: Upload debug artifacts
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: connect-tests-debug-android
           path: |
@@ -220,7 +220,7 @@ jobs:
       # The full logcat is large and only useful when something failed.
       - name: Upload full logcat
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: connect-tests-full-logcat-android
           path: /tmp/e2e-artifacts/full-logcat.txt
@@ -293,7 +293,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Select Xcode 27 (iOS 27 SDK)
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
@@ -327,7 +327,7 @@ jobs:
         run: bash .github/scripts/maestro/boot-simulators.sh
 
       - name: Install Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.1"
 
@@ -434,7 +434,7 @@ jobs:
 
       - name: Upload debug artifacts
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: connect-tests-debug-ios
           path: |
@@ -454,7 +454,7 @@ jobs:
       # The app syslog is only useful when something failed.
       - name: Upload iOS syslog
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: connect-tests-ios-syslog
           path: /tmp/e2e-artifacts/ios-syslog-*.log

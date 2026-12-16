@@ -36,6 +36,15 @@ Then run `pod install` in `ios/`, or move the app to Swift Package Manager.
 - `android/build.gradle`: remove any `coinbase_wallet_sdk` workaround (e.g. the AGP 9 `compileSdkVersion` patch).
 - Remove the Coinbase Wallet ID (`fd20dc426fb37566d803205b19bbc1d4096b248ac04548e3cfb6b3a38bd033aa`) from `featuredWalletIds` / `includedWalletIds`. It's ignored now.
 
+## 1.9.3
+
+- Phantom: open connect, sign and disconnect requests through `https://phantom.com/ul/v1/...` universal links instead of `phantom.app`. Phantom no longer serves an Apple app-site association for `phantom.app`, so on iOS those links opened the browser and never returned to the dApp. Cached Phantom listings also pick up the new host.
+- Phantom: always build requests from the universal link, as Phantom's docs require. The unused custom-scheme (`phantom://`) path, which would have thrown a `FormatException`, is removed.
+
+## 1.9.2
+
+- Dependency updates (`reown_core` 1.5.3, `reown_sign` 1.4.3): fixed Verify v2 always resolving to `unknown` ([#458](https://github.com/reown-com/reown_flutter/issues/458), regression from [#444](https://github.com/reown-com/reown_flutter/pull/444)).
+
 ## 1.9.1
 
 - Dependency updates (`reown_core` 1.5.2, `reown_sign` 1.4.2): verify context fixes for link mode and Verify v2 attestation validation.

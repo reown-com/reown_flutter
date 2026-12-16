@@ -12,8 +12,11 @@ let package = Package(
     .library(name: "walletconnect-pay", targets: ["walletconnect_pay"])
   ],
   dependencies: [
-    // Keep in step with the YttriumWrapper pod version in ../walletconnect_pay.podspec.
-    .package(url: "https://github.com/reown-com/yttrium", exact: "0.10.59")
+    // Keep in step with the Yttrium release reown_yttrium_utils' Package.swift downloads: the
+    // sample wallet links both, and they are built and released together. Use
+    // scripts/update-yttrium.sh, which moves both.
+    // The podspec stays on YttriumWrapper 0.10.59, the last version published to CocoaPods trunk.
+    .package(url: "https://github.com/reown-com/yttrium", exact: "0.10.61")
   ],
   targets: [
     .target(

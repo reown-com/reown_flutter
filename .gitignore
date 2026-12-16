@@ -67,3 +67,6 @@ app.*.map.json
 
 # fvm local SDK cache (version pin lives in .fvmrc)
 .fvm/
+
+# Kotlin Gradle Plugin cache
+**/.kotlin/

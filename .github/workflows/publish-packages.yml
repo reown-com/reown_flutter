@@ -69,18 +69,19 @@ on:
           - "false"
 
 permissions:
-  contents: write # Required to commit pubspec.yaml changes back to the repo
-  pull-requests: write # Required to create pull requests
+  contents: read
 
 jobs:
   create-branch:
     name: Create Release Branch
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Required to commit pubspec.yaml changes back to the repo
     outputs:
       branch_name: ${{ steps.create_branch.outputs.branch_name }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
@@ -102,6 +103,8 @@ jobs:
     name: Publish reown_core
     needs: [create-branch, publish-yttrium]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Required to commit pubspec.yaml changes back to the repo
     outputs:
       package_version: ${{ steps.get_version.outputs.version }}
     steps:
@@ -113,14 +116,14 @@ jobs:
 
       - name: Checkout code
         if: github.event.inputs.core == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.create-branch.outputs.branch_name }}
           fetch-depth: 0 # Required for git push
 
       - name: Set up Flutter
         if: github.event.inputs.core == 'true'
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.1"
 
@@ -213,7 +216,7 @@ jobs:
           .github/scripts/wait_for_package.sh reown_core ${{ steps.get_version.outputs.version }}
 
       - name: Post a message in a channel
-        uses: slackapi/slack-github-action@v2.1.0
+        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
         if: github.event.inputs.core == 'true'
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -225,6 +228,8 @@ jobs:
     name: Publish reown_sign
     needs: [create-branch, publish-core]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Required to commit pubspec.yaml changes back to the repo
     outputs:
       package_version: ${{ steps.get_version.outputs.version }}
     steps:
@@ -236,14 +241,14 @@ jobs:
 
       - name: Checkout code
         if: github.event.inputs.sign == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.create-branch.outputs.branch_name }}
           fetch-depth: 0 # Required for git push
 
       - name: Set up Flutter
         if: github.event.inputs.sign == 'true'
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.1"
 
@@ -336,7 +341,7 @@ jobs:
           .github/scripts/wait_for_package.sh reown_sign ${{ steps.get_version.outputs.version }}
 
       - name: Post a message in a channel
-        uses: slackapi/slack-github-action@v2.1.0
+        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
         if: github.event.inputs.sign == 'true'
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -348,6 +353,8 @@ jobs:
     name: Publish reown_appkit
     needs: [create-branch, publish-core, publish-sign]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Required to commit pubspec.yaml changes back to the repo
     steps:
       - name: Check if reown_appkit should be published
         if: github.event.inputs.appkit == 'false'
@@ -357,14 +364,14 @@ jobs:
 
       - name: Checkout code
         if: github.event.inputs.appkit == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.create-branch.outputs.branch_name }}
           fetch-depth: 0
 
       - name: Set up Flutter
         if: github.event.inputs.appkit == 'true'
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.1"
 
@@ -468,7 +475,7 @@ jobs:
           .github/scripts/wait_for_package.sh reown_appkit ${{ steps.get_version.outputs.version }}
 
       - name: Post a message in a channel
-        uses: slackapi/slack-github-action@v2.1.0
+        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
         if: github.event.inputs.appkit == 'true'
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -480,6 +487,8 @@ jobs:
     name: Publish reown_walletkit
     needs: [create-branch, publish-core, publish-sign, publish-walletconnect-pay]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Required to commit pubspec.yaml changes back to the repo
     steps:
       - name: Check if reown_walletkit should be published
         if: github.event.inputs.walletkit == 'false'
@@ -489,14 +498,14 @@ jobs:
 
       - name: Checkout code
         if: github.event.inputs.walletkit == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.create-branch.outputs.branch_name }}
           fetch-depth: 0
 
       - name: Set up Flutter
         if: github.event.inputs.walletkit == 'true'
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.1"
 
@@ -603,7 +612,7 @@ jobs:
           .github/scripts/wait_for_package.sh reown_walletkit ${{ steps.get_version.outputs.version }}
 
       - name: Post a message in a channel
-        uses: slackapi/slack-github-action@v2.1.0
+        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
         if: github.event.inputs.walletkit == 'true'
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -615,6 +624,8 @@ jobs:
     name: Publish reown_yttrium
     needs: [create-branch] # Not really needed in this package but still used in case is needed in the future
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Required to commit pubspec.yaml changes back to the repo
     outputs:
       package_version: ${{ steps.get_version.outputs.version }}
     steps:
@@ -626,14 +637,14 @@ jobs:
 
       - name: Checkout code
         if: github.event.inputs.yttrium == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.create-branch.outputs.branch_name }} # Not really needed in this package but still used in case is needed in the future
           fetch-depth: 0 # Required for git push
 
       - name: Set up Flutter
         if: github.event.inputs.yttrium == 'true'
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.1"
 
@@ -694,7 +705,7 @@ jobs:
           .github/scripts/wait_for_package.sh reown_yttrium ${{ steps.get_version.outputs.version }}
 
       - name: Post a message in a channel
-        uses: slackapi/slack-github-action@v2.1.0
+        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
         if: github.event.inputs.yttrium == 'true'
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -706,6 +717,8 @@ jobs:
     name: Publish reown_cli
     needs: [create-branch] # Not really needed in this package but still used in case is needed in the future
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Required to commit pubspec.yaml changes back to the repo
     outputs:
       package_version: ${{ steps.get_version.outputs.version }}
     steps:
@@ -717,14 +730,14 @@ jobs:
 
       - name: Checkout code
         if: github.event.inputs.cli == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.create-branch.outputs.branch_name }} # Not really needed in this package but still used in case is needed in the future
           fetch-depth: 0 # Required for git push
 
       - name: Set up Flutter
         if: github.event.inputs.cli == 'true'
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.1"
 
@@ -785,7 +798,7 @@ jobs:
           .github/scripts/wait_for_package.sh reown_cli ${{ steps.get_version.outputs.version }}
 
       - name: Post a message in a channel
-        uses: slackapi/slack-github-action@v2.1.0
+        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
         if: github.event.inputs.cli == 'true'
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -797,6 +810,8 @@ jobs:
     name: Publish pos_client
     needs: [create-branch] # Not really needed in this package but still used in case is needed in the future
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Required to commit pubspec.yaml changes back to the repo
     outputs:
       package_version: ${{ steps.get_version.outputs.version }}
     steps:
@@ -808,14 +823,14 @@ jobs:
 
       - name: Checkout code
         if: github.event.inputs.pos == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.create-branch.outputs.branch_name }} # Not really needed in this package but still used in case is needed in the future
           fetch-depth: 0 # Required for git push
 
       - name: Set up Flutter
         if: github.event.inputs.pos == 'true'
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.1"
 
@@ -876,7 +891,7 @@ jobs:
           .github/scripts/wait_for_package.sh pos_client ${{ steps.get_version.outputs.version }}
 
       - name: Post a message in a channel
-        uses: slackapi/slack-github-action@v2.1.0
+        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
         if: github.event.inputs.pos == 'true'
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -888,6 +903,8 @@ jobs:
     name: Publish walletconnect_pay
     needs: [create-branch]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Required to commit pubspec.yaml changes back to the repo
     outputs:
       package_version: ${{ steps.get_version.outputs.version }}
     steps:
@@ -899,14 +916,14 @@ jobs:
 
       - name: Checkout code
         if: github.event.inputs.walletconnect_pay == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.create-branch.outputs.branch_name }}
           fetch-depth: 0
 
       - name: Set up Flutter
         if: github.event.inputs.walletconnect_pay == 'true'
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.1"
 
@@ -968,7 +985,7 @@ jobs:
           .github/scripts/wait_for_package.sh walletconnect_pay ${{ steps.get_version.outputs.version }}
 
       - name: Post a message in a channel
-        uses: slackapi/slack-github-action@v2.1.0
+        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
         if: github.event.inputs.walletconnect_pay == 'true'
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -991,10 +1008,13 @@ jobs:
         publish-walletconnect-pay,
       ]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Required to commit pubspec.yaml changes back to the repo
+      pull-requests: write # Required to create pull requests
     if: always() && (needs.publish-core.result == 'success' || needs.publish-sign.result == 'success' || needs.publish-appkit.result == 'success' || needs.publish-walletkit.result == 'success' || needs.publish-yttrium.result == 'success' || needs.publish-cli.result == 'success' || needs.publish-pos.result == 'success' || needs.publish-walletconnect-pay.result == 'success')
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.create-branch.outputs.branch_name }}
           fetch-depth: 0
