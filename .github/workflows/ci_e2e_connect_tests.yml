@@ -67,8 +67,10 @@ env:
 
 jobs:
   e2e-connect-android:
+    # Dependabot PRs get no Actions secrets (keystore, PROJECT_ID, Slack): skip
+    # them and dispatch the suite after merging instead.
     if: >-
-      (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.actor != 'dependabot[bot]')
       || github.event_name == 'schedule'
       || (github.event_name == 'workflow_dispatch' && github.event.inputs.platform != 'ios')
     # The KPI job matches this name (job_pattern) to get a per-platform rate.
@@ -86,12 +88,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Install Java 17
+      - name: Install Java 21
         uses: actions/setup-java@e9fbacdec3bb3b6036605a3e6f7995d66773a8c6 # v3.14.2
         with:
           distribution: 'zulu'
           java-version: '21'
-          architecture: x86_64
 
       - name: Install Flutter
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
