@@ -13,7 +13,8 @@ name: E2E Connect Tests
 # Kept apart from ci_e2e_pay_tests.yml so the E2E KPI job (WalletConnect/actions
 # metrics/config/workflows.json) reports the Connect pass rate on its own.
 # "(skip-metrics)" tells that job to drop this run. Don't change/remove it.
-run-name: "E2E Connect Tests (${{ github.event.inputs.platform || (github.event_name == 'schedule' && 'both' || 'android') }})${{ ((github.event_name == 'pull_request' && github.event.pull_request.draft) || (github.event_name == 'workflow_dispatch' && github.ref_name != 'develop')) && ' (skip-metrics)' || '' }}"
+# Dependabot PRs get no repo secrets and always fail, so they're dropped too.
+run-name: "E2E Connect Tests (${{ github.event.inputs.platform || (github.event_name == 'schedule' && 'both' || 'android') }})${{ ((github.event_name == 'pull_request' && (github.event.pull_request.draft || github.event.pull_request.user.login == 'dependabot[bot]')) || (github.event_name == 'workflow_dispatch' && github.ref_name != 'develop')) && ' (skip-metrics)' || '' }}"
 
 permissions:
   contents: read

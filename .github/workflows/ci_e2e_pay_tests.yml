@@ -1,6 +1,8 @@
 name: E2E Pay Tests
 # "(skip-metrics)" tells the E2E KPI job (WalletConnect/actions) to drop this run.
-run-name: "E2E Pay Tests (${{ github.event.inputs.platform || 'both' }})${{ ((github.event_name == 'pull_request' && github.event.pull_request.draft) || (github.event_name == 'workflow_dispatch' && github.ref_name != 'develop')) && ' (skip-metrics)' || '' }}"
+# Dependabot PRs get no repo secrets, so they can't derive the test wallet and
+# always fail; they're dropped too.
+run-name: "E2E Pay Tests (${{ github.event.inputs.platform || 'both' }})${{ ((github.event_name == 'pull_request' && (github.event.pull_request.draft || github.event.pull_request.user.login == 'dependabot[bot]')) || (github.event_name == 'workflow_dispatch' && github.ref_name != 'develop')) && ' (skip-metrics)' || '' }}"
 
 permissions: {}
 
