@@ -27,6 +27,9 @@ on:
     paths:
       - 'packages/reown_walletkit/example/**'
       - 'packages/walletconnect_pay/**'
+      # R8 consumer rules of other native plugins the sample wallet links.
+      - 'packages/reown_yttrium/android/**'
+      - 'packages/reown_yttrium_utils/**'
       - '.github/workflows/ci_e2e_pay_tests.yml'
       - '.github/workflows/e2e_balance_check.yml'
       - '.github/actions/derive-e2e-wallet/**'

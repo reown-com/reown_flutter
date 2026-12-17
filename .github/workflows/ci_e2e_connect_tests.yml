@@ -44,6 +44,10 @@ on:
       - 'packages/reown_walletkit/example/**'
       - 'packages/reown_appkit/lib/**'
       - 'packages/reown_appkit/example/base/**'
+      # R8 consumer rules of native plugins the sample wallet links.
+      - 'packages/reown_yttrium/android/**'
+      - 'packages/reown_yttrium_utils/**'
+      - 'packages/walletconnect_pay/android/**'
       - '.maestro/connect_*.yaml'
       - '.maestro/sign_*.yaml'
       - '.maestro/flows/connect_*.yaml'
