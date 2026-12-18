@@ -114,8 +114,7 @@ class _ConnectWalletPageState extends State<ConnectWalletPage>
     final mobileOnlyWallet =
         walletRedirect?.mobileOnly == true ||
         selectedWallet?.isPhantom == true ||
-        selectedWallet?.isSolflare == true ||
-        selectedWallet?.isCoinbase == true;
+        selectedWallet?.isSolflare == true;
     return ModalNavbar(
       title: walletName,
       onBack: () {

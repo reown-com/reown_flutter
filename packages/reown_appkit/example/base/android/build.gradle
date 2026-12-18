@@ -11,19 +11,6 @@ rootProject.buildDir = '../build'
 subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
 }
-// coinbase_wallet_sdk (unmaintained) doesn't build under AGP 9 as published: it
-// compiles against android-31, too old for its AndroidX dependencies, and
-// points at a consumer-rules.pro it doesn't ship. Patch both until AppKit drops it.
-subprojects {
-    afterEvaluate { project ->
-        if (project.name == 'coinbase_wallet_sdk' && project.hasProperty('android')) {
-            project.android {
-                compileSdkVersion 36
-                defaultConfig.consumerProguardFiles.clear()
-            }
-        }
-    }
-}
 subprojects {
     project.evaluationDependsOn(':app')
 }

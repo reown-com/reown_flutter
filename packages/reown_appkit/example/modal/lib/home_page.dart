@@ -276,7 +276,6 @@ class _MyHomePageState extends State<MyHomePage> {
         enableAnalytics: analyticsValue, // OPTIONAL - null by default
         // includedWalletIds: {},
         featuredWalletIds: {
-          'fd20dc426fb37566d803205b19bbc1d4096b248ac04548e3cfb6b3a38bd033aa', // Coinbase
           '18450873727504ae9315a084fa7624b5297d2fe5880f0982979c17345a138277', // Kraken Wallet
           'c57ca95b47569778a828d19178114f4db188b89b763c899ba0be274e97267d96', // Metamask
           '1ae92b26df02f0abca6304df07debccd18262fdf5fe82daa81593582dac9a369', // Rainbow
@@ -442,12 +441,6 @@ class _MyHomePageState extends State<MyHomePage> {
 
   void _onModalError(ModalError? event) {
     log('[ExampleApp] _onModalError ${event?.toString()}');
-    // When user connected to Coinbase Wallet but Coinbase Wallet does not have a session anymore
-    // (for instance if user disconnected the dapp directly within Coinbase Wallet)
-    // Then Coinbase Wallet won't emit any event
-    if ((event?.message ?? '').contains('Coinbase Wallet Error')) {
-      _appKitModal!.disconnect();
-    }
     setState(() {});
   }
 
