@@ -59,3 +59,9 @@
 # own consumer rules) can still be shrunk.
 -keep class uniffi.yttrium_utils.** { *; }
 -keep class uniffi.uniffi_yttrium_utils.** { *; }
+
+# The native library calls the vendored rustls-platform-verifier classes
+# (org/rustls/platformverifier/CertificateVerifier, VerificationResult) by
+# name over JNI. No Kotlin code references them, so without this R8 removes
+# them.
+-keep class org.rustls.platformverifier.** { *; }
