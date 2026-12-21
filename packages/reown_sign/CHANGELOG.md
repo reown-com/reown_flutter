@@ -1,5 +1,12 @@
+## 1.4.3
+
+- Fixed Verify v2 always resolving to `unknown`, also for scam-flagged origins ([#458](https://github.com/reown-com/reown_flutter/issues/458)): session proposals, session requests and session authenticate requests now pass the hash of the encrypted relay message to Verify v2, which the attestation is bound to (regression from [#444](https://github.com/reown-com/reown_flutter/pull/444) in 1.4.2). Requires `reown_core` 1.5.3.
+- Messages the relay delivers with an empty attestation resolve to `unknown` without the Verify v1 lookup, matching the JS SDK.
+
 ## 1.4.2
 
+- Resolve the verify context for link mode messages to `unknown` with an empty origin. Link mode messages are not attested by the Verify service, so link mode requests report `unknown` validation.
+- Leave the verify context `origin` empty when `validation` is `unknown`, aligning with the Swift and Kotlin SDKs.
 - Stamp SIWE / CACAO `iat` with real UTC instead of labeling local wall-clock time as `Z`.
 - Parse SIWE `Chain ID` from the structured field so a statement that mentions another chain does not change `personal_sign` routing.
 

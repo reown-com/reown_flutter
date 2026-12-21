@@ -1,5 +1,15 @@
+## 1.9.3
+
+- Phantom: open connect, sign and disconnect requests through `https://phantom.com/ul/v1/...` universal links instead of `phantom.app`. Phantom no longer serves an Apple app-site association for `phantom.app`, so on iOS those links opened the browser and never returned to the dApp. Cached Phantom listings also pick up the new host.
+- Phantom: always build requests from the universal link, as Phantom's docs require. The unused custom-scheme (`phantom://`) path, which would have thrown a `FormatException`, is removed.
+
+## 1.9.2
+
+- Dependency updates (`reown_core` 1.5.3, `reown_sign` 1.4.3): fixed Verify v2 always resolving to `unknown` ([#458](https://github.com/reown-com/reown_flutter/issues/458), regression from [#444](https://github.com/reown-com/reown_flutter/pull/444)).
+
 ## 1.9.1
 
+- Dependency updates (`reown_core` 1.5.2, `reown_sign` 1.4.2): verify context fixes for link mode and Verify v2 attestation validation.
 - Show the Magic approve page from `ReownAppKitModal` when social login SIWE asks for `personal_sign`, so verification can run without keeping `AppKitModalAccountButton` mounted.
 - Handle Magic Farcaster login requests from `ReownAppKitModal` so `AppKitModalAccountButton` no longer depends on `IMagicService` or `IWidgetStack`.
 - Stamp SIWE `iat` with real UTC instead of labeling local wall-clock time as `Z`.

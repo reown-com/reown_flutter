@@ -1,5 +1,15 @@
+## 1.5.3
+
+- Fixed Verify v2 always resolving to `unknown` ([#458](https://github.com/reown-com/reown_flutter/issues/458)): the attestation JWT `id` claim is now matched against the hash of the encrypted relay message, as the Verify server computes it, instead of the hash of the decrypted payload (regression from [#444](https://github.com/reown-com/reown_flutter/pull/444) in 1.5.2). `IVerify.resolve` takes a new optional `encryptedId`; the v1 lookup still uses `attestationId` (decrypted payload hash).
+- An empty attestation from the relay now resolves to `unknown` without the Verify v1 lookup, matching the JS SDK.
+- Request handlers registered on the pairing can take the encrypted relay message as an optional fifth argument (`EncryptedMessageRequestFunction`). Existing four-argument handlers are unchanged.
+- Allowed `package_info_plus` 10.x.
+
 ## 1.5.2
 
+- Bind the Verify v2 attestation to the message being verified (the JWT `id` claim must match) and honour the attestation's `isVerified` flag when resolving the verify context.
+- Resolve the verify context to `unknown` when a v2 attestation is present but cannot be validated, instead of falling back to the v1 attestation lookup.
+- Fixed the relay client never reconnecting after a failed connection attempt (e.g. Android 17 cut the network of the backgrounded app): WebSocket connect and close are now time-bounded, concurrent connects share one attempt and the heartbeat retries a failed connection.
 - Delete the corrupt store bucket on GenericStore restore failure instead of the version metadata key.
 
 ## 1.5.1

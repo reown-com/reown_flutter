@@ -15,7 +15,7 @@
 -keepclassmembers class com.sun.jna.** { *; }
 
 # Preserve JNI-related classes (if your plugin uses them directly)
--keep class * { native <methods>; }
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
 
 # Please add these rules to your existing keep rules in order to suppress warnings.
 # This is generated automatically by the Android Gradle plugin.
@@ -54,11 +54,14 @@
 # Preserve all annotations (JNA and other libraries)
 -keepattributes *Annotation*
 
-# Preserve the uniffi generated classes
--keep class uniffi.** { *; }
+# Preserve this plugin's uniffi generated classes. Scoped to yttrium_utils
+# so other uniffi bindings in the app (e.g. yttrium_wcpay, which ships its
+# own consumer rules) can still be shrunk.
+-keep class uniffi.yttrium_utils.** { *; }
+-keep class uniffi.uniffi_yttrium_utils.** { *; }
 
-# Preserve all public and protected fields and methods
--keepclassmembers class ** {
-    public *;
-    protected *;
-}
+# The native library calls the vendored rustls-platform-verifier classes
+# (org/rustls/platformverifier/CertificateVerifier, VerificationResult) by
+# name over JNI. No Kotlin code references them, so without this R8 removes
+# them.
+-keep class org.rustls.platformverifier.** { *; }

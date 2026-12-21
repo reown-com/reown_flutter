@@ -134,51 +134,177 @@ void main() {
     });
 
     group('resolve', () {
-      test('should resolve v2 first when JWT is provided', () async {
-        // Arrange
-        const attestationId = 'test-id';
-        const attestationJWT = 'test-jwt';
+      test(
+        'should resolve to not-valid and not fall back to v1 when a present '
+        'JWT cannot be validated',
+        () async {
+          // Arrange
+          const attestationId = 'test-id';
+          const attestationJWT = 'test-jwt';
 
-        when(mockVerifyStore.getItem()).thenReturn(
-          JWK(
-            publicKey: PublicKey(
-              crv: 'P-256',
-              ext: true,
-              keyOps: ['verify'],
-              kty: 'EC',
-              x: 'CbL4DOYOb1ntd-8OmExO-oS0DWCMC00DntrymJoB8tk',
-              y: 'KTFwjHtQxGTDR91VsOypcdBfvbo6sAMj5p4Wb-9hRA0',
+          when(mockVerifyStore.getItem()).thenReturn(
+            JWK(
+              publicKey: PublicKey(
+                crv: 'P-256',
+                ext: true,
+                keyOps: ['verify'],
+                kty: 'EC',
+                x: 'CbL4DOYOb1ntd-8OmExO-oS0DWCMC00DntrymJoB8tk',
+                y: 'KTFwjHtQxGTDR91VsOypcdBfvbo6sAMj5p4Wb-9hRA0',
+              ),
+              expiresAt:
+                  DateTime.now()
+                      .add(Duration(hours: 1))
+                      .millisecondsSinceEpoch ~/
+                  1000,
             ),
-            expiresAt:
-                DateTime.now().add(Duration(hours: 1)).millisecondsSinceEpoch ~/
-                1000,
-          ),
+          );
+
+          // A v1 attestation endpoint would return a valid-looking response,
+          // but it must never be consulted once a JWT is present.
+          when(mockHttpClient.get(any)).thenAnswer(
+            (_) async => http.Response(
+              jsonEncode({
+                'origin': 'https://example.com',
+                'attestationId': attestationId,
+                'isScam': false,
+              }),
+              200,
+            ),
+          );
+
+          // Act & Assert
+          await expectLater(
+            verify.resolve(
+              attestationId: attestationId,
+              attestationJWT: attestationJWT,
+            ),
+            throwsA(isA<AttestationNotValid>()),
+          );
+
+          // The v1 attestation endpoint must not be hit for a present JWT.
+          verifyNever(
+            mockHttpClient.get(
+              argThat(
+                predicate<Uri>((uri) => uri.path.contains('/attestation/')),
+              ),
+            ),
+          );
+        },
+      );
+
+      group('v2 attestation bound to the encrypted message', () {
+        // From the JS reference implementation (see
+        // reown_sign/test/shared/verify_v2_test_vector.js): the JWT `id` claim
+        // is hashMessage(encrypted relay message), not of the decrypted payload.
+        const encryptedId =
+            '96b7f4af962a92fa2aa2841bf0813eaedcec076689c075e758a869e38e36154a';
+        const decryptedId =
+            '4d185979a3bbfde1646075c84b10ea3a363342b75b1a2f3f702f0964cb3074cf';
+        const jwt =
+            'eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6Ijk2YjdmNGFmOTY'
+            'yYTkyZmEyYWEyODQxYmYwODEzZWFlZGNlYzA3NjY4OWMwNzVlNzU4YTg2OWU'
+            'zOGUzNjE1NGEiLCJvcmlnaW4iOiJodHRwczovL3ZlcmlmeS10ZXN0LmV4YW1'
+            'wbGUuY29tIiwiaXNTY2FtIjpmYWxzZSwiaXNWZXJpZmllZCI6dHJ1ZSwiZXh'
+            'wIjo0MTAyNDQ0ODAwfQ.CQd_JsZZrAj7kwLJ0vJGi0Cv0KvJbCPlsk_ntCH4'
+            'i13B5uTy8-68j4BPZsLAKAxPh2Z9L7tsWiRpfVq_TXd4Rg';
+
+        setUp(() {
+          when(mockVerifyStore.getItem()).thenReturn(
+            JWK(
+              publicKey: PublicKey(
+                crv: 'P-256',
+                ext: true,
+                keyOps: ['verify'],
+                kty: 'EC',
+                x: 'YHkaz7NpBKP-BtpO_MJ0nb9110weA4fL3YWiY1lVZXg',
+                y: 'VxZ65KBs4QtvNs2dnqzNlFEncWzraAZjYvKaivVOQD4',
+              ),
+              expiresAt: 4102444800,
+            ),
+          );
+          when(mockVerifyStore.setItem(any)).thenAnswer((_) async {});
+          when(
+            mockHttpClient.get(any),
+          ).thenAnswer((_) async => http.Response('', 404));
+        });
+
+        test(
+          'resolves when the JWT id equals the encrypted message hash',
+          () async {
+            await verify.checkPublicKey();
+            final result = await verify.resolve(
+              attestationId: decryptedId,
+              attestationJWT: jwt,
+              encryptedId: encryptedId,
+            );
+
+            expect(result?.origin, 'https://verify-test.example.com');
+            expect(result?.isScam, isNot(true));
+            expect(
+              verify.getValidation(
+                result,
+                Uri.parse('https://verify-test.example.com'),
+              ),
+              Validation.VALID,
+            );
+          },
         );
 
-        // Mock HTTP client for v1 fallback
-        when(mockHttpClient.get(any)).thenAnswer(
-          (_) async => http.Response(
-            jsonEncode({
-              'origin': 'https://example.com',
-              'attestationId': attestationId,
-              'isScam': false,
-            }),
-            200,
-          ),
-        );
+        test('does not bind the JWT to the decrypted payload hash', () async {
+          await verify.checkPublicKey();
+          await expectLater(
+            verify.resolve(
+              attestationId: decryptedId,
+              attestationJWT: jwt,
+              encryptedId: decryptedId,
+            ),
+            throwsA(isA<AttestationNotValid>()),
+          );
+        });
 
-        // Act
-        await verify.resolve(
-          attestationId: attestationId,
-          attestationJWT: attestationJWT,
-        );
-
-        // Assert
-        // Since JWT validation is complex, we expect v1 fallback
-        verifyInOrder([mockHttpClient.get(any)]);
+        test('is not valid without an encrypted message hash', () async {
+          await verify.checkPublicKey();
+          await expectLater(
+            verify.resolve(attestationId: encryptedId, attestationJWT: jwt),
+            throwsA(isA<AttestationNotValid>()),
+          );
+        });
       });
 
-      test('should fallback to v1 when v2 fails', () async {
+      test(
+        'should resolve to not-found without the v1 lookup when the '
+        'attestation is empty',
+        () async {
+          // The relay sends an empty attestation for unattested messages; like
+          // the JS SDK, that resolves to unknown without consulting v1.
+          when(mockHttpClient.get(any)).thenAnswer(
+            (_) async => http.Response(
+              jsonEncode({
+                'origin': 'https://example.com',
+                'attestationId': 'test-id',
+                'isScam': false,
+              }),
+              200,
+            ),
+          );
+
+          await expectLater(
+            verify.resolve(attestationId: 'test-id', attestationJWT: ''),
+            throwsA(isA<AttestationNotFound>()),
+          );
+
+          verifyNever(
+            mockHttpClient.get(
+              argThat(
+                predicate<Uri>((uri) => uri.path.contains('/attestation/')),
+              ),
+            ),
+          );
+        },
+      );
+
+      test('should use v1 lookup when no JWT is provided', () async {
         // Arrange
         const attestationId = 'test-id';
         const attestationJWT = null;
@@ -242,6 +368,74 @@ void main() {
           ),
           throwsA(isA<Exception>()),
         );
+      });
+    });
+
+    group('attestationResponseFromClaims', () {
+      VerifyClaims claims({
+        String id = 'message-id',
+        String origin = 'https://example.com',
+        bool isScam = false,
+        bool isVerified = true,
+      }) {
+        return VerifyClaims(
+          origin: origin,
+          id: id,
+          isScam: isScam,
+          expiration:
+              DateTime.now().add(Duration(hours: 1)).millisecondsSinceEpoch ~/
+              1000,
+          isVerified: isVerified,
+        );
+      }
+
+      test('returns the attestation when id matches and it is verified', () {
+        final result = verify.attestationResponseFromClaims(
+          'message-id',
+          claims(id: 'message-id', isVerified: true),
+        );
+
+        expect(result, isNotNull);
+        expect(result!.origin, 'https://example.com');
+        expect(result.attestationId, 'message-id');
+        expect(result.isScam, isNot(true));
+      });
+
+      test('returns null when the claim id does not match the message', () {
+        final result = verify.attestationResponseFromClaims(
+          'message-id',
+          claims(id: 'other-message-id', isVerified: true),
+        );
+
+        expect(result, isNull);
+      });
+
+      test('returns null when the attestation is not verified', () {
+        final result = verify.attestationResponseFromClaims(
+          'message-id',
+          claims(id: 'message-id', isVerified: false),
+        );
+
+        expect(result, isNull);
+      });
+
+      test('surfaces a scam attestation regardless of the verified flag', () {
+        final result = verify.attestationResponseFromClaims(
+          'message-id',
+          claims(id: 'message-id', isScam: true, isVerified: false),
+        );
+
+        expect(result, isNotNull);
+        expect(result!.isScam, true);
+      });
+
+      test('returns null for a scam attestation with another claim id', () {
+        final result = verify.attestationResponseFromClaims(
+          'message-id',
+          claims(id: 'other-message-id', isScam: true, isVerified: true),
+        );
+
+        expect(result, isNull);
       });
     });
 

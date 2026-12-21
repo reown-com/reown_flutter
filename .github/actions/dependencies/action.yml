@@ -10,20 +10,19 @@ inputs:
 runs:
   using: composite
   steps:
-    # Install Java 17
-    - name: Install Java 17
-      if: github.event.inputs.platform == 'android'
-      uses: actions/setup-java@v3
+    # Install Java 21
+    - name: Install Java 21
+      if: inputs.platform == 'android'
+      uses: actions/setup-java@e9fbacdec3bb3b6036605a3e6f7995d66773a8c6 # v3.14.2
       with:
         distribution: 'zulu'
-        java-version: '17'
-        architecture: x86_64
+        java-version: '21'
         cache: 'gradle'
 
     # Cache Gradle
     - name: Cache Gradle
-      if: github.event.inputs.platform == 'android'
-      uses: actions/cache@v3
+      if: inputs.platform == 'android'
+      uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3.5.0
       with:
         path: |
           ~/.gradle/caches
@@ -34,9 +33,9 @@ runs:
 
     # Install Flutter SDK
     - name: Install Flutter
-      uses: subosito/flutter-action@v2
+      uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
       with:
-        flutter-version: "3.38.3"
+        flutter-version: "3.50.1"
 
     # Get package dependencies for dapp and generate files
     - name: Get package dependencies for dapp and generate files
@@ -66,7 +65,7 @@ runs:
 
     # Cache Flutter dependencies
     - name: Cache Flutter dependencies
-      uses: actions/cache@v3
+      uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3.5.0
       with:
         path: |
           **/build
