@@ -1,6 +1,5 @@
 package com.walletconnect.walletconnect_pay
 
-import android.util.Log
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +19,6 @@ class WalletConnectPayClient {
 
         fun initialize(params: Any?, result: MethodChannel.Result) {
             val sdkConfig = params as? String ?: return result.error("PayError", "Invalid init parameters: $params", null)
-            Log.d("🤖 WalletConnectPayClient.initialize", "sdkConfig: $sdkConfig")
 
             try {
                 walletConnectPayClient = WalletConnectPayJson(sdkConfig)
@@ -28,14 +26,12 @@ class WalletConnectPayClient {
             } catch (e: PayJsonException) {
                 handlePayJsonException(e, result)
             } catch (e: Exception) {
-                Log.d("🤖 WalletConnectPayClient.initialize", "❌: ${e.message}")
                 result.error("PayError", e.message, null)
             }
         }
 
         fun getPaymentOptions(params: Any?, result: MethodChannel.Result) {
             val requestJson = params as? String ?: return result.error("PayError", "Invalid getPaymentOptions parameters: $params", null)
-            Log.d("🤖 WalletConnectPayClient.getPaymentOptions", "requestJson: $requestJson")
 
             CoroutineScope(Dispatchers.IO).launch {
                 try {
@@ -44,7 +40,6 @@ class WalletConnectPayClient {
                 } catch (e: PayJsonException) {
                     handlePayJsonException(e, result)
                 } catch (e: Exception) {
-                    Log.d("🤖 WalletConnectPayClient.getPaymentOptions", "❌: ${e.message}")
                     result.error("PayError", e.message, null)
                 }
             }
@@ -53,7 +48,6 @@ class WalletConnectPayClient {
 
         fun getRequiredPaymentActions(params: Any?, result: MethodChannel.Result) {
             val requestJson = params as? String ?: return result.error("PayError", "Invalid getRequiredPaymentActions parameters: $params", null)
-            Log.d("🤖 WalletConnectPayClient.getRequiredPaymentActions", "requestJson: $requestJson")
 
             CoroutineScope(Dispatchers.IO).launch {
                 try {
@@ -62,7 +56,6 @@ class WalletConnectPayClient {
                 } catch (e: PayJsonException) {
                     handlePayJsonException(e, result)
                 } catch (e: Exception) {
-                    Log.d("🤖 WalletConnectPayClient.getRequiredPaymentActions", "❌: ${e.message}")
                     result.error("PayError", e.message, null)
                 }
             }
@@ -71,7 +64,6 @@ class WalletConnectPayClient {
 
         fun confirmPayment(params: Any?, result: MethodChannel.Result) {
             val requestJson = params as? String ?: return result.error("PayError", "Invalid confirmPayment parameters: $params", null)
-            Log.d("🤖 WalletConnectPayClient.confirmPayment", "requestJson: $requestJson")
 
             CoroutineScope(Dispatchers.IO).launch {
                 try {
@@ -80,7 +72,6 @@ class WalletConnectPayClient {
                 } catch (e: PayJsonException) {
                     handlePayJsonException(e, result)
                 } catch (e: Exception) {
-                    Log.d("🤖 WalletConnectPayClient.confirmPayment", "❌: ${e.message}")
                     result.error("PayError", e.message, null)
                 }
             }
