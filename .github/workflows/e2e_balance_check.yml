@@ -51,7 +51,7 @@ jobs:
     steps:
       # Only the shared install-cast action is needed from the repo.
       - name: Checkout install-cast action
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/actions/install-cast
           sparse-checkout-cone-mode: false
@@ -95,7 +95,7 @@ jobs:
         if: |
           steps.usdc_alert.outputs.should_alert == 'true' &&
           env.SLACK_FAUCETBOT_WEBHOOK_URL != ''
-        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ env.SLACK_FAUCETBOT_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -140,7 +140,7 @@ jobs:
         if: |
           steps.op_usdc_alert.outputs.should_alert == 'true' &&
           env.SLACK_FAUCETBOT_WEBHOOK_URL != ''
-        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ env.SLACK_FAUCETBOT_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -186,7 +186,7 @@ jobs:
         if: |
           steps.poly_usdt_alert.outputs.should_alert == 'true' &&
           env.SLACK_FAUCETBOT_WEBHOOK_URL != ''
-        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ env.SLACK_FAUCETBOT_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -241,7 +241,7 @@ jobs:
         if: |
           steps.poly_pol_alert.outputs.should_alert == 'true' &&
           env.SLACK_FAUCETBOT_WEBHOOK_URL != ''
-        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ env.SLACK_FAUCETBOT_WEBHOOK_URL }}
           webhook-type: incoming-webhook
