@@ -50,16 +50,6 @@ rm -Rf example/android/.kotlin
 cd ..
 cd ..
 
-echo "******* CLEAN YTTRIUM *******"
-
-cd packages/reown_yttrium/
-
-flutter clean
-rm -Rf .dart_tool
-
-cd ..
-cd ..
-
 echo "******* CLEAN YTTRIUM UTILS *******"
 
 cd packages/reown_yttrium_utils/
