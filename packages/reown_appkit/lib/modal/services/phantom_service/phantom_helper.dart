@@ -39,17 +39,20 @@ class PhantomHelper {
 
   late final IReownCore _core;
 
-  /// Initialization of `PhantomHelper` instance
+  /// Initialization of `PhantomHelper` instance.
+  ///
+  /// [universalLink] is Phantom's universal link base (e.g.
+  /// `https://phantom.com`). Phantom's deeplinks are always universal links
+  /// (`https://<host>/ul/<version>/<method>`), never a custom scheme.
   PhantomHelper({
-    required Redirect redirect,
+    required String universalLink,
     required String appUrl,
     required String? redirectLink,
     required IReownCore core,
   }) {
-    _scheme = redirect.linkMode == true
-        ? Uri.parse(redirect.universal ?? '').scheme
-        : (redirect.native ?? '');
-    _host = Uri.parse(redirect.universal ?? '').host;
+    final walletUri = Uri.parse(universalLink);
+    _scheme = walletUri.scheme;
+    _host = walletUri.host;
     _appUrl = appUrl;
     _redirectLink = redirectLink ?? '';
     _core = core;
@@ -83,8 +86,7 @@ class PhantomHelper {
 
   /// Generate an URL to connect to Phantom Wallet
   Uri buildConnectionUri({String? cluster}) {
-    // https://phantom.app/ul/<version>/<method>
-    // phantom://<version>/<method>
+    // https://phantom.com/ul/<version>/<method>
     return Uri(
       scheme: _scheme,
       host: _host,
@@ -144,7 +146,7 @@ class PhantomHelper {
     return Uri(
       scheme: _scheme,
       host: _host,
-      path: 'ul/v1/signMessage',
+      path: '/ul/v1/signMessage',
       queryParameters: {
         'redirect_link': '$_redirectLink?phantomRequest=signMessage',
         'dapp_encryption_public_key': dappPublicKey,

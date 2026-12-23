@@ -18,19 +18,9 @@ on:
       firebase-url:
         required: true
         type: string
-      project-id-secret:
-        required: true
-        type: string
-      sentry-dsn-secret:
-        required: true
-        type: string
       sentry-env-var:
         required: true
         type: string
-      wcp-api-key-secret:
-        required: false
-        type: string
-        default: ''
       release-notes:
         required: false
         type: string
@@ -40,6 +30,23 @@ on:
         required: false
         type: string
         default: 'pubspec.yaml'
+    # Passed explicitly by the caller (no `secrets: inherit`), so this
+    # workflow only receives the secrets it uses.
+    secrets:
+      PROJECT_ID:
+        required: true
+      SENTRY_DSN:
+        required: true
+      WCP_API_KEY:
+        required: false
+      GSA_KEY:
+        required: true
+      SECRETS_FILE:
+        required: true
+      KEYSTORE:
+        required: true
+      SLACK_WEBHOOK_URL:
+        required: true
 
 permissions:
   contents: read
@@ -49,25 +56,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: ./.github/actions/dependencies
         with:
           platform: 'android'
 
       - name: Setup Firebase
-        uses: w9jds/setup-firebase@main
+        uses: w9jds/setup-firebase@869785322147e6a53d463a55db0a5af1b4ce4ba6 # main
         with:
           tools-version: 13.0.1
           gcp_sa_key: ${{ secrets.GSA_KEY }}
 
       - name: Add Secrets file
         working-directory: ${{ inputs.working-directory }}/android
-        run: echo "${{ secrets.SECRETS_FILE }}" > secrets.properties
+        env:
+          SECRETS_FILE: ${{ secrets.SECRETS_FILE }}
+        run: printf '%s\n' "$SECRETS_FILE" > secrets.properties
 
       - name: Add Keystore file
         working-directory: ${{ inputs.working-directory }}/android
-        run: echo "${{ secrets.KEYSTORE }}" | base64 --decode > app/debug.keystore
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+        run: printf '%s\n' "$KEYSTORE" | base64 --decode > app/debug.keystore
 
       - name: Get Build Number
         id: build-number
@@ -107,9 +118,9 @@ jobs:
         id: build
         working-directory: ${{ inputs.working-directory }}
         env:
-          PROJECT_ID: ${{ secrets[inputs.project-id-secret] }}
-          SENTRY_DSN: ${{ secrets[inputs.sentry-dsn-secret] }}
-          WCP_API_KEY: ${{ secrets[inputs.wcp-api-key-secret] }}
+          PROJECT_ID: ${{ secrets.PROJECT_ID }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          WCP_API_KEY: ${{ secrets.WCP_API_KEY }}
         run: |
           VERSION=$(grep "^version: " ${{ inputs.pubspec-path }} | cut -d' ' -f2 | cut -d'+' -f1 | cut -d'-' -f1)
 
@@ -139,7 +150,7 @@ jobs:
 
       - name: Send Slack notification
         if: always() && !cancelled()
-        uses: slackapi/slack-github-action@v2.1.0
+        uses: slackapi/slack-github-action@b0fa283ad8fea605de13dc3f449259339835fc52 # v2.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook

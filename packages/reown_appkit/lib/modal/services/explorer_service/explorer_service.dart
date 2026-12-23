@@ -581,7 +581,14 @@ class ExplorerService with ExplorerStorage implements IExplorerService {
     );
     if (storedData != null) {
       _core.logger.d('[$runtimeType] serving cached Phantom Wallet');
-      return ReownAppKitModalWalletInfo.fromJson(storedData);
+      final cached = ReownAppKitModalWalletInfo.fromJson(storedData);
+      // Re-apply the hardcoded link mode so a listing cached by an older
+      // version (e.g. phantom.app) doesn't outlive an upgrade.
+      return cached.copyWith(
+        listing: cached.listing.copyWith(
+          linkMode: PhantomUtils.defaultListingData.linkMode,
+        ),
+      );
     }
 
     _core.logger.d('[$runtimeType] fetching new Phantom Wallet');

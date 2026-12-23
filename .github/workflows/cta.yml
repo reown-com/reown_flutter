@@ -16,7 +16,7 @@ jobs:
   CTA:
     runs-on: ubuntu-latest
     steps:
-      - uses: walletconnect/actions/github/cta-assistant@master
+      - uses: walletconnect/actions/github/cta-assistant@5abb91ec469d7cda794621bf8aabd220e10acb12 # master
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

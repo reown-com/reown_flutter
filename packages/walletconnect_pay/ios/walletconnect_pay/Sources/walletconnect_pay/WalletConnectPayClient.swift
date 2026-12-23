@@ -23,7 +23,6 @@ class WalletConnectPayClient {
                 message = msg
             }
         }
-        print("🍎 handlePayError, errorCode: \(errorCode), message: \(message)")
         result(FlutterError(code: errorCode, message: message, details: nil))
     }
     
@@ -32,8 +31,6 @@ class WalletConnectPayClient {
             result(FlutterError(code: "PayError", message: "Invalid init parameters: \(String(describing: params))", details: nil))
             return
         }
-        
-        print("🍎 WalletConnectPayClient.initialize sdkConfig: \(sdkConfig)")
         
         do {
             walletConnectPayClient = try WalletConnectPayJson(sdkConfig: sdkConfig)
@@ -44,7 +41,6 @@ class WalletConnectPayClient {
                 result(FlutterError(code: "MissingAuth", message: e.errorDescription ?? "Missing authentication", details: nil))
             }
         } catch {
-            print("🤖 WalletConnectPayClient.initialize ❌: \(error.localizedDescription)")
             result(FlutterError(code: "PayError", message: error.localizedDescription, details: nil))
         }
     }
@@ -54,8 +50,6 @@ class WalletConnectPayClient {
             result(FlutterError(code: "PayError", message: "Invalid getPaymentOptions parameters: \(String(describing: params))", details: nil))
             return
         }
-        
-        print("🍎 WalletConnectPayClient.getPaymentOptions requestJson: \(requestJson)")
         
         guard let client = walletConnectPayClient else {
             result(FlutterError(code: "WalletConnectPayClient", message: "Client not initialized. Call initialize first.", details: nil))
@@ -78,8 +72,6 @@ class WalletConnectPayClient {
             return
         }
         
-        print("🍎 WalletConnectPayClient.getRequiredPaymentActions requestJson: \(requestJson)")
-        
         guard let client = walletConnectPayClient else {
             result(FlutterError(code: "WalletConnectPayClient", message: "Client not initialized. Call initialize first.", details: nil))
             return
@@ -100,8 +92,6 @@ class WalletConnectPayClient {
             result(FlutterError(code: "PayError", message: "Invalid confirmPayment parameters: \(String(describing: params))", details: nil))
             return
         }
-        
-        print("🍎 WalletConnectPayClient.confirmPayment requestJson: \(requestJson)")
         
         guard let client = walletConnectPayClient else {
             result(FlutterError(code: "WalletConnectPayClient", message: "Client not initialized. Call initialize first.", details: nil))

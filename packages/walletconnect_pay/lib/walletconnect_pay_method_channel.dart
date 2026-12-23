@@ -39,7 +39,6 @@ class MethodChannelWalletconnectPay extends WalletconnectPayPlatform {
       );
       return result!;
     } on PlatformException catch (e) {
-      debugPrint('[$runtimeType] ❌ initialize: $e');
       throw PayInitializeError(
         code: e.code,
         message: e.message?.replaceFirst('v1=', ''),
@@ -56,10 +55,8 @@ class MethodChannelWalletconnectPay extends WalletconnectPayPlatform {
         'getPaymentOptions',
         requestJson,
       );
-      debugPrint('[$runtimeType] ✅ getPaymentOptions: $result');
       return result!;
     } on PlatformException catch (e) {
-      debugPrint('[$runtimeType] ❌ getPaymentOptions: $e');
       throw GetPaymentOptionsError(
         code: e.code,
         message: e.message?.replaceFirst('v1=', ''),
@@ -78,10 +75,8 @@ class MethodChannelWalletconnectPay extends WalletconnectPayPlatform {
         'getRequiredPaymentActions',
         requestJson,
       );
-      debugPrint('[$runtimeType] ✅ getRequiredPaymentActions: $result');
       return result!;
     } on PlatformException catch (e) {
-      debugPrint('[$runtimeType] ❌ getRequiredPaymentActions: $e');
       throw GetRequiredActionsError(
         code: e.code,
         message: e.message?.replaceFirst('v1=', ''),
@@ -98,10 +93,8 @@ class MethodChannelWalletconnectPay extends WalletconnectPayPlatform {
         'confirmPayment',
         requestJson,
       );
-      debugPrint('[$runtimeType] ✅ confirmPayment: $result');
       return result!;
     } on PlatformException catch (e) {
-      debugPrint('[$runtimeType] ❌ confirmPayment: $e');
       throw ConfirmPaymentError(
         code: e.code,
         message: e.message?.replaceFirst('v1=', ''),
