@@ -1,9 +1,6 @@
 import 'dart:convert';
 
 import 'package:get_it/get_it.dart';
-import 'package:reown_appkit/modal/services/coinbase_service/i_coinbase_service.dart';
-import 'package:reown_appkit/modal/services/coinbase_service/models/coinbase_data.dart';
-import 'package:reown_appkit/modal/services/coinbase_service/utils/coinbase_utils.dart';
 import 'package:reown_appkit/modal/services/magic_service/i_magic_service.dart';
 import 'package:reown_appkit/modal/services/magic_service/models/magic_data.dart';
 import 'package:reown_appkit/modal/services/phantom_service/i_phantom_service.dart';
@@ -15,6 +12,10 @@ import 'package:reown_appkit/reown_appkit.dart';
 // TODO ReownAppKitModal this should be hidden
 enum ReownAppKitModalConnector {
   wc,
+  @Deprecated(
+    'Coinbase Wallet is no longer supported and this value is never used. '
+    'It will be removed in reown_appkit 3.0.0',
+  )
   coinbase,
   phantom,
   solflare,
@@ -22,7 +23,11 @@ enum ReownAppKitModalConnector {
   none;
 
   bool get isWC => this == ReownAppKitModalConnector.wc;
-  bool get isCoinbase => this == ReownAppKitModalConnector.coinbase;
+  @Deprecated(
+    'Coinbase Wallet is no longer supported, so this is always false. '
+    'It will be removed in reown_appkit 3.0.0',
+  )
+  bool get isCoinbase => false;
   bool get isPhantom => this == ReownAppKitModalConnector.phantom;
   bool get isSolflare => this == ReownAppKitModalConnector.solflare;
   bool get isMagic => this == ReownAppKitModalConnector.magic;
@@ -32,7 +37,6 @@ enum ReownAppKitModalConnector {
 /// Session object of the modal when connected
 class ReownAppKitModalSession {
   SessionData? _sessionData;
-  CoinbaseData? _coinbaseData;
   PhantomData? _phantomData;
   SolflareData? _solflareData;
   MagicData? _magicData;
@@ -41,14 +45,12 @@ class ReownAppKitModalSession {
 
   ReownAppKitModalSession({
     SessionData? sessionData,
-    CoinbaseData? coinbaseData,
     PhantomData? phantomData,
     SolflareData? solflareData,
     MagicData? magicData,
     SIWESession? siweSession,
     bool isSmartAccount = false,
   }) : _sessionData = sessionData,
-       _coinbaseData = coinbaseData,
        _phantomData = phantomData,
        _solflareData = solflareData,
        _magicData = magicData,
@@ -57,8 +59,10 @@ class ReownAppKitModalSession {
 
   /// USED TO READ THE SESSION FROM LOCAL STORAGE
   factory ReownAppKitModalSession.fromMap(Map<String, dynamic> map) {
+    // Coinbase Wallet sessions stored by reown_appkit < 2.0.0 ('coinbaseData')
+    // are ignored: the session reads as `none` and ReownAppKitModal.init()
+    // cleans it and emits onModalDisconnect.
     final sessionDataString = map['sessionData'];
-    final coinbaseDataString = map['coinbaseData'];
     final phantomDataString = map['phantomData'];
     final solflareDataString = map['solflareData'];
     final magicDataString = map['magicData'];
@@ -67,9 +71,6 @@ class ReownAppKitModalSession {
     return ReownAppKitModalSession(
       sessionData: sessionDataString != null
           ? SessionData.fromJson(sessionDataString)
-          : null,
-      coinbaseData: coinbaseDataString != null
-          ? CoinbaseData.fromJson(coinbaseDataString)
           : null,
       phantomData: phantomDataString != null
           ? PhantomData.fromJson(phantomDataString)
@@ -89,19 +90,11 @@ class ReownAppKitModalSession {
 
   ReownAppKitModalSession copyWith({
     SessionData? sessionData,
-    CoinbaseData? coinbaseData,
     PhantomData? phantomData,
     SolflareData? solflareData,
     MagicData? magicData,
     SIWESession? siweSession,
   }) {
-    final newCoinbaseData = _coinbaseData?.copyWith(
-      address: coinbaseData?.address,
-      chainName: coinbaseData?.chainName,
-      chainId: coinbaseData?.chainId,
-      self: coinbaseData?.self,
-      peer: coinbaseData?.peer,
-    );
     final newPhantomData = _phantomData?.copyWith(
       address: phantomData?.address,
       self: phantomData?.self,
@@ -125,7 +118,6 @@ class ReownAppKitModalSession {
     );
     return ReownAppKitModalSession(
       sessionData: sessionData ?? _sessionData,
-      coinbaseData: newCoinbaseData ?? _coinbaseData,
       phantomData: newPhantomData ?? _phantomData,
       solflareData: newSolflareData ?? _solflareData,
       magicData: newMagicData ?? _magicData,
@@ -137,9 +129,6 @@ class ReownAppKitModalSession {
   ReownAppKitModalConnector get sessionService {
     if (_sessionData != null) {
       return ReownAppKitModalConnector.wc;
-    }
-    if (_coinbaseData != null) {
-      return ReownAppKitModalConnector.coinbase;
     }
     if (_phantomData != null) {
       return ReownAppKitModalConnector.phantom;
@@ -159,9 +148,6 @@ class ReownAppKitModalSession {
   bool hasSwitchMethod() {
     if (sessionService.noSession) {
       return false;
-    }
-    if (sessionService.isCoinbase) {
-      return true;
     }
     if (sessionService.isPhantom) {
       // Phantom Wallet can only use one cluster (network) at a time
@@ -189,9 +175,6 @@ class ReownAppKitModalSession {
 
     if (sessionService.noSession) {
       return null;
-    }
-    if (sessionService.isCoinbase) {
-      return GetIt.I<ICoinbaseService>().supportedMethods;
     }
     if (sessionService.isPhantom) {
       return GetIt.I<IPhantomService>().walletSupportedMethods;
@@ -221,8 +204,7 @@ class ReownAppKitModalSession {
     if (sessionService.noSession) {
       return null;
     }
-    if (sessionService.isCoinbase ||
-        sessionService.isPhantom ||
+    if (sessionService.isPhantom ||
         sessionService.isSolflare ||
         sessionService.isMagic) {
       return <String>[];
@@ -246,16 +228,11 @@ class ReownAppKitModalSession {
     if (sessionService.noSession) {
       return null;
     }
-    // Coinbase only support EIP155 but since we can not know which chains are actually approved...
     // Magic only support EIP155 and Solana but since we can not know which chains are actually approved...
 
     final allEIP155 = ReownAppKitModalNetworks.getAllSupportedNetworks(
       namespace: NetworkUtils.eip155,
     ).map((e) => e.chainId).toList();
-
-    if (sessionService.isCoinbase) {
-      return [...allEIP155];
-    }
 
     final allSolana = ReownAppKitModalNetworks.getAllSupportedNetworks(
       namespace: NetworkUtils.solana,
@@ -282,13 +259,6 @@ class ReownAppKitModalSession {
 
     if (sessionService.noSession) {
       return null;
-    }
-
-    if (sessionService.isCoinbase) {
-      final ns = NetworkUtils.eip155;
-      return ReownAppKitModalNetworks.getAllSupportedNetworks(
-        namespace: ns,
-      ).map((e) => '${e.chainId}:${getAddress(ns)}').toList();
     }
 
     if (sessionService.isPhantom) {
@@ -338,7 +308,7 @@ class ReownAppKitModalSession {
   }
 
   // toJson() would convert ReownAppKitModalSession to a SessionData kind of map
-  // no matter if Coinbase Wallet or Email Wallet is connected
+  // no matter if Phantom, Solflare or Email Wallet is connected
   Map<String, dynamic> toJson() {
     if (_sessionData != null) {
       return _sessionData!.toJson();
@@ -374,9 +344,6 @@ extension ReownAppKitModalSessionExtension on ReownAppKitModalSession {
   List<Cacao>? get authentication => _sessionData?.authentication;
 
   ConnectionMetadata? get self {
-    if (sessionService.isCoinbase) {
-      return _coinbaseData?.self;
-    }
     if (sessionService.isPhantom) {
       return _phantomData?.self;
     }
@@ -399,9 +366,6 @@ extension ReownAppKitModalSessionExtension on ReownAppKitModalSession {
   }
 
   ConnectionMetadata? get peer {
-    if (sessionService.isCoinbase) {
-      return _coinbaseData?.peer;
-    }
     if (sessionService.isPhantom) {
       return _phantomData?.peer;
     }
@@ -449,9 +413,6 @@ extension ReownAppKitModalSessionExtension on ReownAppKitModalSession {
     if (sessionService.noSession) {
       return null;
     }
-    if (sessionService.isCoinbase) {
-      return _coinbaseData!.address;
-    }
     if (sessionService.isPhantom) {
       return _phantomData!.address;
     }
@@ -475,9 +436,6 @@ extension ReownAppKitModalSessionExtension on ReownAppKitModalSession {
   }
 
   String get chainId {
-    if (sessionService.isCoinbase) {
-      return _coinbaseData!.chainId.toString();
-    }
     if (sessionService.isPhantom) {
       return _phantomData!.chainId;
     }
@@ -495,9 +453,6 @@ extension ReownAppKitModalSessionExtension on ReownAppKitModalSession {
   }
 
   String? get connectedWalletName {
-    if (sessionService.isCoinbase) {
-      return CoinbaseUtils.defaultListingData.name;
-    }
     if (sessionService.isPhantom) {
       return peer!.metadata.name;
     }
@@ -516,7 +471,6 @@ extension ReownAppKitModalSessionExtension on ReownAppKitModalSession {
   Map<String, dynamic> toRawJson() {
     return {
       ...(_sessionData?.toJson() ?? {}),
-      ...(_coinbaseData?.toJson() ?? {}),
       ...(_phantomData?.toJson() ?? {}),
       ...(_solflareData?.toJson() ?? {}),
       ...(_magicData?.toJson() ?? {}),
@@ -524,21 +478,6 @@ extension ReownAppKitModalSessionExtension on ReownAppKitModalSession {
   }
 
   Map<String, Namespace>? _namespaces() {
-    if (sessionService.isCoinbase) {
-      // Coinbase only supports eip155 chains
-      final eip155 = NetworkUtils.eip155;
-      final allEIP155 = getApprovedChains(namespace: eip155)!;
-      return {
-        eip155: Namespace(
-          chains: [...allEIP155],
-          accounts: [...getAccounts(namespace: eip155)!],
-          methods: [...GetIt.I<ICoinbaseService>().supportedMethods],
-          // Coinbase does not have events as it doesn't use WC protocol
-          events: [],
-        ),
-      };
-    }
-
     if (sessionService.isPhantom) {
       // Phantom only supports solana chains through the deeplink API
       final solana = NetworkUtils.solana;
@@ -592,7 +531,6 @@ extension ReownAppKitModalSessionExtension on ReownAppKitModalSession {
   Map<String, dynamic> toMap() {
     return {
       if (_sessionData != null) 'sessionData': _sessionData!.toJson(),
-      if (_coinbaseData != null) 'coinbaseData': _coinbaseData?.toJson(),
       if (_phantomData != null) 'phantomData': _phantomData?.toJson(),
       if (_solflareData != null) 'solflareData': _solflareData?.toJson(),
       if (_magicData != null) 'magicData': _magicData?.toJson(),

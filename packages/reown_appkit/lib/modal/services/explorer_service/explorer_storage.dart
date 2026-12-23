@@ -14,6 +14,14 @@ mixin ExplorerStorage {
     }
   }
 
+  Future<void> deleteStoredData(String key, IReownCore core) async {
+    try {
+      await core.storage.delete('$packageVersion//$key');
+    } catch (e) {
+      core.logger.e('[$runtimeType] deleteStoredData error: $e');
+    }
+  }
+
   bool isOldData(int milliseconds) {
     final now = DateTime.now();
     final dataDate = DateTime.fromMillisecondsSinceEpoch(milliseconds);
