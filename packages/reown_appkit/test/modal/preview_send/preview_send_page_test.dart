@@ -18,6 +18,7 @@ import 'package:reown_appkit/modal/services/blockchain_service/models/token_bala
 import 'package:reown_appkit/modal/services/explorer_service/i_explorer_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/i_toast_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/models/toast_message.dart';
+import 'package:reown_appkit/modal/widgets/buttons/network_button.dart';
 import 'package:reown_appkit/modal/widgets/modal_provider.dart';
 import 'package:reown_appkit/modal/widgets/widget_stack/i_widget_stack.dart';
 import 'package:reown_appkit/reown_appkit.dart' hide Transaction;
@@ -522,7 +523,7 @@ void main() {
       expect(page.networkTokenData?.symbol, 'SOL');
     });
 
-    for (final amount in ['5.', '.5']) {
+    for (final amount in ['5.', '.5', '.']) {
       testPage('the send page does not accept $amount', FakeSolanaRpc.usdc, (
         tester,
         rpc,
@@ -539,6 +540,80 @@ void main() {
         expect(find.byType(PrimaryButton), findsNothing);
       });
     }
+
+    Future<void> openSend(WidgetTester tester) async {
+      blockchain
+        ..tokensList = [_sol]
+        ..selectedSendToken = _sol;
+      await pumpPage(tester, const SendPage(), solanaChainId);
+      await settle(tester);
+    }
+
+    testPage('the send page checks the address', FakeSolanaRpc.usdc, (
+      tester,
+      rpc,
+    ) async {
+      await openSend(tester);
+      await tester.enterText(find.byType(TextFormField).first, '0.01');
+      for (final address in ['epj', _evmRecipient, '${recipient}1', '0OIl']) {
+        await tester.enterText(find.byType(TextFormField).last, address);
+        await settle(tester);
+        expect(find.text('Invalid address'), findsOneWidget);
+        expect(find.byType(PrimaryButton), findsNothing);
+      }
+      await tester.enterText(find.byType(TextFormField).last, ' $recipient\n');
+      await settle(tester);
+      await tester.tap(find.byType(PrimaryButton));
+      final page = stack.pushed.single as PreviewSendPage;
+      expect(page.sendData.address, recipient);
+    });
+
+    testPage(
+      'the send page accepts a comma as decimal separator',
+      () {
+        return FakeSolanaRpc.usdc();
+      },
+      (tester, rpc) async {
+        await openSend(tester);
+        final amount = find.byType(TextFormField).first;
+        expect(
+          tester
+              .widget<EditableText>(
+                find.descendant(
+                  of: amount,
+                  matching: find.byType(EditableText),
+                ),
+              )
+              .keyboardType,
+          const TextInputType.numberWithOptions(decimal: true),
+        );
+        await tester.enterText(amount, '0,01');
+        expect(find.text('0.01'), findsOneWidget);
+        // Never changed to another amount
+        for (final text in ['1,234.56', '1.234,56', '1,234,567', '-1', '1e5']) {
+          await tester.enterText(amount, text);
+          expect(find.text('0.01'), findsOneWidget, reason: text);
+        }
+      },
+    );
+
+    testPage('the amount is aligned with the token', FakeSolanaRpc.usdc, (
+      tester,
+      rpc,
+    ) async {
+      await openSend(tester);
+      final amount = tester.getRect(find.byType(EditableText).first);
+      final value = tester.getRect(find.textContaining('\$'));
+      expect(
+        amount.center.dy,
+        closeTo(tester.getCenter(find.byType(NetworkButton)).dy, 1),
+      );
+      expect(amount.left, closeTo(value.left, 1));
+      expect(
+        value.center.dy,
+        closeTo(tester.getCenter(find.text(' Max ')).dy, 1),
+      );
+    });
 
     testPage('subtracts the fee with max SOL', () => FakeSolanaRpc({}), (
       tester,

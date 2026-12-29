@@ -75,7 +75,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
       setState(() {});
     });
     _addressController.addListener(() {
-      _sendData = _sendData.copyWith(address: _addressController.text);
+      _sendData = _sendData.copyWith(address: _addressController.text.trim());
       setState(() {});
     });
 
@@ -107,12 +107,15 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   }
 
   bool _isValidAddress(String input) {
-    final appKitModal = ModalProvider.of(context).instance;
-    final chainId = appKitModal.selectedChain!.chainId;
-    final namespace = NamespaceUtils.getNamespaceFromChain(chainId);
+    final namespace = NamespaceUtils.getNamespaceFromChain(
+      _selectedToken.chainId!,
+    );
     final regex = RegExp(r'^(0x)?[0-9a-fA-F]{40}$');
     if (namespace == 'eip155') {
       return regex.hasMatch(input);
+    }
+    if (namespace == NetworkUtils.solana) {
+      return SolanaSendBuilder.isValidAddress(input);
     }
     return true;
   }
@@ -154,7 +157,8 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     final sendAmount = _sendData.amount ?? '0.0';
     double sendInFIAT = 0.0;
     if ((_sendData.amount ?? '').isNotEmpty) {
-      sendInFIAT = double.parse(sendAmount) * double.parse(tokenPrice);
+      sendInFIAT =
+          (double.tryParse(sendAmount) ?? 0.0) * double.parse(tokenPrice);
     }
     return ModalNavbar(
       title: 'Send',
@@ -358,6 +362,21 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   }
 }
 
+/// Accepts an amount with a point or a comma as decimal separator, and ignores
+/// any other text instead of changing it to a different amount.
+class _AmountFormatter extends TextInputFormatter {
+  static final _amount = RegExp(r'^\d*\.?\d*$');
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text.replaceAll(',', '.');
+    return _amount.hasMatch(text) ? newValue.copyWith(text: text) : oldValue;
+  }
+}
+
 class InputAmountWidget extends StatefulWidget {
   final TextEditingController controller;
   final Function(String value)? onSubmitted;
@@ -387,20 +406,20 @@ class _InputAmountWidgetState extends State<InputAmountWidget> {
       controller: widget.controller,
       initialValue: widget.controller.text,
       hint: '0',
-      prefixIcon: const SizedBox.square(dimension: kPadding16),
+      prefixIcon: const SizedBox.square(dimension: kPadding12),
       suffixIcon: const SizedBox.shrink(),
       suffixWidth: 110.0,
       noIcons: true,
-      textInputType: TextInputType.datetime,
+      textInputType: const TextInputType.numberWithOptions(decimal: true),
       textInputAction: TextInputAction.next,
       onSubmitted: widget.onSubmitted,
       debounce: false,
       borderOnFocus: false,
       onTextChanged: (_) {},
       onFocusChange: _onFocusChange,
-      inputFormatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-      ],
+      inputFormatters: [_AmountFormatter()],
+      // Aligns the amount with the token button, above the value in USD
+      textAlignVertical: const TextAlignVertical(y: -0.35),
       textStyle: themeData.textStyles.title400.copyWith(
         color: themeColors.foreground100,
         fontSize: 32.0,

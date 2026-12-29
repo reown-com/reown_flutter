@@ -400,6 +400,15 @@ class SolanaSendBuilder {
         : 'Not enough SOL: $cost needed for the network fee';
   }
 
+  static bool isValidAddress(String address) {
+    try {
+      _parseAddress(address, 'address');
+      return true;
+    } on SolanaSendException {
+      return false;
+    }
+  }
+
   static Pubkey _parseAddress(String address, String label) {
     try {
       final bytes = base58.decode(address.trim());

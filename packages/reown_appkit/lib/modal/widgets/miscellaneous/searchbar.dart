@@ -35,6 +35,7 @@ class ModalSearchBar extends StatefulWidget {
     this.enabled = true,
     this.borderOnFocus = true,
     this.inputFormatters,
+    this.textAlignVertical = TextAlignVertical.center,
   });
   final Function(String) onTextChanged;
   final String hint;
@@ -62,6 +63,7 @@ class ModalSearchBar extends StatefulWidget {
   final bool enabled;
   final bool borderOnFocus;
   final List<TextInputFormatter>? inputFormatters;
+  final TextAlignVertical textAlignVertical;
 
   @override
   State<ModalSearchBar> createState() => _ModalSearchBarState();
@@ -233,7 +235,7 @@ class _ModalSearchBarState extends State<ModalSearchBar>
           enabled: widget.enabled,
           readOnly: !widget.enabled,
           onTapOutside: (_) => widget.onDismissKeyboard?.call(false),
-          textAlignVertical: TextAlignVertical.center,
+          textAlignVertical: widget.textAlignVertical,
           textAlign: widget.textAlign ?? TextAlign.left,
           style:
               widget.textStyle ?? TextStyle(color: themeColors.foreground100),
