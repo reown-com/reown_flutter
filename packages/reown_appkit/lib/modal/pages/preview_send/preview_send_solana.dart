@@ -177,12 +177,13 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
     );
   }
 
+  /// The Solana methods of the protocol take the transaction in base64.
   String _encodeTransaction(solana.Transaction transaction) {
     const config = solana.TransactionSerializableConfig(
       verifySignatures: false,
     );
     final bytes = transaction.serialize(config).asUint8List();
-    return base58.encode(bytes);
+    return base64.encode(bytes);
   }
 
   Future<void> _sendTransaction() async {

@@ -315,7 +315,7 @@ void main() {
     List<DecodedInstruction> requested([int index = 0]) {
       final params = modal.requests[index].params as Map<String, dynamic>;
       return decodeInstructions(
-        Transaction.fromBase58(params['transaction'] as String),
+        Transaction.fromBase64(params['transaction'] as String),
       );
     }
 
