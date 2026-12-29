@@ -19,6 +19,7 @@ import 'package:reown_sign/utils/sign_api_validator_utils.dart';
 
 import 'package:reown_sign/utils/recaps_utils.dart';
 import 'package:reown_sign/utils/constants.dart';
+import 'package:reown_sign/utils/session_request_event.dart';
 
 class ReownSign implements IReownSign {
   static const List<List<String>> DEFAULT_METHODS = [
@@ -49,8 +50,8 @@ class ReownSign implements IReownSign {
   @override
   final Event<SessionExpire> onSessionExpire = Event<SessionExpire>();
   @override
-  final Event<SessionRequestEvent> onSessionRequest =
-      Event<SessionRequestEvent>();
+  late final Event<SessionRequestEvent> onSessionRequest =
+      SessionRequestEventNotifier(onSubscribed: _scheduleUndeliveredRequests);
   @override
   final Event<SessionEvent> onSessionEvent = Event<SessionEvent>();
   @override
@@ -124,6 +125,7 @@ class ReownSign implements IReownSign {
     await _resubscribeAll();
 
     _initialized = true;
+    _scheduleUndeliveredRequests();
   }
 
   @override
@@ -508,6 +510,7 @@ class ReownSign implements IReownSign {
     dynamic Function(String, dynamic)? handler,
   }) {
     _methodHandlers[_getRegisterKey(chainId, method)] = handler;
+    if (handler != null) _scheduleUndeliveredRequests();
   }
 
   @override
@@ -890,6 +893,65 @@ class ReownSign implements IReownSign {
     );
   }
 
+  /// Ids of the pending requests that no handler or subscriber got in this
+  /// launch: the ones stored by the previous launch, and the ones received
+  /// during [init] or while nobody was listening.
+  final Set<int> _undeliveredRequests = {};
+  bool _deliveryScheduled = false;
+
+  /// Delivers the undelivered requests on the next turn of the event loop, so
+  /// that every handler and subscriber added in this turn is taken into account.
+  void _scheduleUndeliveredRequests() {
+    if (!_initialized || _deliveryScheduled || _undeliveredRequests.isEmpty) {
+      return;
+    }
+    _deliveryScheduled = true;
+    Timer.run(_deliverUndeliveredRequests);
+  }
+
+  void _deliverUndeliveredRequests() {
+    _deliveryScheduled = false;
+    // The store keeps the arrival order. Answered requests are not in it.
+    for (final request in pendingRequests.getAll()) {
+      if (!_undeliveredRequests.contains(request.id)) continue;
+
+      final expiry = core.expirer.get(request.id.toString());
+      if (expiry != null && ReownCoreUtils.isExpired(expiry)) {
+        _undeliveredRequests.remove(request.id);
+        unawaited(_deletePendingRequest(request.id, expirerHasDeleted: true));
+        continue;
+      }
+      // Without a session the request can't be answered
+      final session = sessions.get(request.topic);
+      if (session == null || ReownCoreUtils.isExpired(session.expiry)) {
+        _undeliveredRequests.remove(request.id);
+        continue;
+      }
+      if (_canDeliverRequest(request)) {
+        unawaited(_deliverRequest(request));
+      }
+    }
+  }
+
+  dynamic Function(String, dynamic)? _requestHandler(SessionRequest request) =>
+      _methodHandlers[_getRegisterKey(request.chainId, request.method)];
+
+  bool _canDeliverRequest(SessionRequest request) =>
+      _requestHandler(request) != null || onSessionRequest.subscriberCount > 0;
+
+  /// Request handlers don't get the request id. They look it up with
+  /// `pendingRequests.getAll().last`, so [request] has to be the last one when
+  /// its handler runs, or the handler would answer a different request.
+  Future<void> _moveToLastPendingRequest(SessionRequest request) async {
+    if (pendingRequests.getAll().lastOrNull?.id == request.id) return;
+    final id = request.id.toString();
+    // Both calls change the store synchronously, and only persist later
+    await Future.wait([
+      pendingRequests.delete(id),
+      pendingRequests.set(id, request),
+    ]);
+  }
+
   Future<void> _cleanup() async {
     final List<String> sessionTopics = [];
     final List<int> proposalIds = [];
@@ -910,6 +972,23 @@ class ReownSign implements IReownSign {
       await _deleteSession(topic);
     });
     proposalIds.map((id) async => await _deleteProposal(id));
+
+    for (final request in pendingRequests.getAll()) {
+      final id = request.id.toString();
+      final expiry = core.expirer.get(id);
+      if (expiry != null && ReownCoreUtils.isExpired(expiry)) {
+        await _deletePendingRequest(request.id, expirerHasDeleted: true);
+        continue;
+      }
+      if (expiry == null) {
+        // The app was closed before the expiry was stored
+        await core.expirer.set(
+          id,
+          ReownCoreUtils.calculateExpiry(ReownConstants.FIVE_MINUTES),
+        );
+      }
+      _undeliveredRequests.add(request.id);
+    }
   }
 
   /// ---- Relay Events ---- ///
@@ -1319,49 +1398,63 @@ class ReownSign implements IReownSign {
         core.logger.d('[$runtimeType] addLinkModeSupportedApp, $success');
       }
 
-      final methodKey = _getRegisterKey(
-        request.chainId,
-        request.request.method,
-      );
-      final handler = _methodHandlers[methodKey];
-      // If a method handler has been set using registerRequestHandler we use it to process the request
-      if (handler != null) {
-        try {
-          await handler(topic, request.request.params);
-        } on ReownSignError catch (e) {
-          await core.pairing.sendError(
-            payload.id,
-            topic,
-            payload.method,
-            JsonRpcError.fromJson(e.toJson()),
-            tvf: tvf,
-          );
-          await _deletePendingRequest(payload.id);
-        } on ReownSignErrorSilent catch (_) {
-          // Do nothing on silent error
-          await _deletePendingRequest(payload.id);
-        } catch (err) {
-          await core.pairing.sendError(
-            payload.id,
-            topic,
-            payload.method,
-            JsonRpcError.invalidParams(err.toString()),
-            tvf: tvf,
-          );
-          await _deletePendingRequest(payload.id);
-        }
-      } else {
-        // Otherwise we send onSessionRequest event
-        onSessionRequest.broadcast(
-          SessionRequestEvent.fromSessionRequest(sessionRequest),
-        );
+      // Wait for the end of init, for the requests that are ahead of this one,
+      // or for a subscriber
+      if (!_initialized ||
+          _deliveryScheduled ||
+          !_canDeliverRequest(sessionRequest)) {
+        _undeliveredRequests.add(payload.id);
+        return;
       }
+      await _deliverRequest(sessionRequest);
     } on ReownSignError catch (err) {
       await core.pairing.sendError(
         payload.id,
         topic,
         payload.method,
         JsonRpcError.invalidParams(err.message),
+      );
+    }
+  }
+
+  Future<void> _deliverRequest(SessionRequest request) async {
+    _undeliveredRequests.remove(request.id);
+
+    final SessionRequest(:id, :topic) = request;
+    const method = MethodConstants.WC_SESSION_REQUEST;
+    final tvf = pendingTVFRequests[id];
+    final handler = _requestHandler(request);
+    // If a method handler has been set using registerRequestHandler we use it to process the request
+    if (handler != null) {
+      unawaited(_moveToLastPendingRequest(request));
+      try {
+        await handler(topic, request.params);
+      } on ReownSignError catch (e) {
+        await core.pairing.sendError(
+          id,
+          topic,
+          method,
+          JsonRpcError.fromJson(e.toJson()),
+          tvf: tvf,
+        );
+        await _deletePendingRequest(id);
+      } on ReownSignErrorSilent catch (_) {
+        // Do nothing on silent error
+        await _deletePendingRequest(id);
+      } catch (err) {
+        await core.pairing.sendError(
+          id,
+          topic,
+          method,
+          JsonRpcError.invalidParams(err.toString()),
+          tvf: tvf,
+        );
+        await _deletePendingRequest(id);
+      }
+    } else {
+      // Otherwise we send onSessionRequest event
+      onSessionRequest.broadcast(
+        SessionRequestEvent.fromSessionRequest(request),
       );
     }
   }
@@ -1558,6 +1651,9 @@ class ReownSign implements IReownSign {
   }
 
   Future<bool> _isValidPendingRequest(int id) async {
+    // The wallet is answering it, so it already knows about it
+    _undeliveredRequests.remove(id);
+
     if (!pendingRequests.has(id.toString())) {
       throw Errors.getInternalError(
         Errors.NO_MATCHING_KEY,
