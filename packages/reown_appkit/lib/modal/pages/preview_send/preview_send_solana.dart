@@ -220,7 +220,7 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
           },
         ),
       );
-      checkSendResponse(response);
+      checkSolanaSendResponse(response);
 
       _analyticsService.sendEvent(
         WalletFeatureSendSuccess(

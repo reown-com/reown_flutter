@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -687,6 +688,11 @@ void main() {
         },
         'Blockhash not found',
       ),
+      ('an empty object', <String, dynamic>{}, 'didn\'t confirm'),
+      ('an empty signature', {'signature': null}, 'didn\'t confirm'),
+      ('an unknown message', {'message': 'User rejected'}, 'didn\'t confirm'),
+      ('a text', 'User rejected', 'didn\'t confirm'),
+      ('a boolean', false, 'didn\'t confirm'),
     ]) {
       testPage('$name from the wallet is a failure', FakeSolanaRpc.usdc, (
         tester,
@@ -728,6 +734,28 @@ void main() {
       expect(analytics.events, ['SEND_INITIATED', 'SEND_SUCCESS']);
       expect(canSend(tester), isFalse);
     });
+
+    for (final (name, response) in [
+      (
+        'a nested signature',
+        {
+          'result': {'signature': 'signature'},
+        },
+      ),
+      ('a plain signature', base58.encode(Uint8List(64)..fillRange(0, 64, 7))),
+    ]) {
+      testPage('$name from the wallet is a success', FakeSolanaRpc.usdc, (
+        tester,
+        rpc,
+      ) async {
+        await review(tester, token: _usdc, amount: '5');
+        await tapSend(tester);
+        modal.answer.complete(response);
+        await settle(tester);
+        expect(toasts.texts(ToastType.success), ['Send success']);
+        expect(toasts.texts(ToastType.error), isEmpty);
+      });
+    }
 
     testPage('the send page passes the amount as entered', FakeSolanaRpc.usdc, (
       tester,
@@ -872,6 +900,10 @@ void main() {
       await settle(tester);
       modal.answer.complete(null);
       await settle(tester);
+      expect(
+        toasts.texts(ToastType.error).single,
+        contains('Check your wallet before trying again'),
+      );
       expect(toasts.texts(ToastType.success), isEmpty);
       expect(stack.poppedUntil, isEmpty);
       expect(canSend(tester), isTrue);

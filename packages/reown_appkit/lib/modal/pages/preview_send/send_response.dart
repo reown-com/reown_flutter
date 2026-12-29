@@ -6,12 +6,7 @@ import 'package:reown_appkit/reown_appkit.dart';
 /// `IReownAppKitModal.request` returns `null` for some errors, and some
 /// wallets answer with an object that describes the error.
 void checkSendResponse(dynamic response) {
-  if (response == null || response == '') {
-    throw ReownAppKitModalException(
-      'The wallet didn\'t confirm the send. '
-      'Check your wallet before trying again',
-    );
-  }
+  if (response == null || response == '') throw _notConfirmed();
   if (response is! Map) return;
 
   final error = response['error'];
@@ -28,6 +23,37 @@ void checkSendResponse(dynamic response) {
       'Request failed';
   throw ReownAppKitModalException('$message');
 }
+
+/// Like [checkSendResponse], but [response] must also have the signature that
+/// `solana_signAndSendTransaction` returns.
+void checkSolanaSendResponse(dynamic response) {
+  checkSendResponse(response);
+
+  final signature = response is Map
+      ? ReownCoreUtils.recursiveSearchForMapKey(
+          Map<String, dynamic>.from(response),
+          'signature',
+        )
+      : response;
+  if (signature is! String || signature.isEmpty) throw _notConfirmed();
+  // A plain text may be an error message
+  if (response is String && !_isSolanaSignature(response)) {
+    throw _notConfirmed();
+  }
+}
+
+bool _isSolanaSignature(String text) {
+  try {
+    return base58.decode(text).length == 64;
+  } catch (_) {
+    return false;
+  }
+}
+
+ReownAppKitModalException _notConfirmed() => ReownAppKitModalException(
+  'The wallet didn\'t confirm the send. '
+  'Check your wallet before trying again',
+);
 
 /// Text to show for an [error] thrown by a send request.
 String sendErrorMessage(Object error) => switch (error) {

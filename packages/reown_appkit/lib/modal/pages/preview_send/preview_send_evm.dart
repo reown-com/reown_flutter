@@ -290,7 +290,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
       );
     } on Exception catch (e) {
       _toastService.show(
-        ToastMessage(type: ToastType.error, text: e.toString()),
+        ToastMessage(type: ToastType.error, text: sendErrorMessage(e)),
       );
       _analyticsService.sendEvent(
         WalletFeatureSendError(
