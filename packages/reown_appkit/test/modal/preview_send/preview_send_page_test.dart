@@ -192,6 +192,7 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
   /// The last transaction estimated.
   Map<String, dynamic>? estimated;
   BigInt gas = BigInt.from(21000);
+  BigInt price = BigInt.from(1000000000);
   Completer<void>? estimateBlocker;
 
   @override
@@ -202,7 +203,7 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
 
   @override
   Future<GasPrice> gasPrice({required String caip2Chain}) async =>
-      GasPrice(standard: BigInt.from(1000000000));
+      GasPrice(standard: price);
 
   @override
   Future<BigInt> estimateGas({
@@ -1046,13 +1047,6 @@ void main() {
         '1.123456789012345678',
       ),
       ('one wei', '0.000000000000000001', '1', '0.000000000000000001'),
-      // One wei less than the balance isn't the maximum
-      (
-        'almost the maximum',
-        '2.123456789012345677',
-        '2123456789012345677',
-        '2.123456789012345677',
-      ),
       // 21000 gas at 1 gwei and its margin of 10% are subtracted
       (
         'the maximum',
@@ -1104,6 +1098,126 @@ void main() {
       expect(toasts.texts(ToastType.error), ['Insufficient funds']);
       expect(find.text('0 ETH '), findsOneWidget);
       await close(tester);
+    });
+
+    group('the gas', () {
+      const noGas = 'Not enough ETH to pay the network cost';
+
+      TokenBalance ethWith(String balance) =>
+          _token('ETH', chainId: _evmChainId, decimals: '18', numeric: balance);
+      final usdc = _token(
+        'USDC',
+        chainId: _evmChainId,
+        address: '$_evmChainId:$_evmRecipient',
+      );
+
+      Future<void> reviewWith(
+        WidgetTester tester, {
+        required TokenBalance token,
+        required TokenBalance? networkToken,
+        required String amount,
+      }) async {
+        await pumpPage(
+          tester,
+          PreviewSendPage(
+            sendData: SendData(amount: amount, address: _evmRecipient),
+            sendTokenData: token,
+            networkTokenData: networkToken,
+          ),
+          _evmChainId,
+        );
+        await settle(tester);
+      }
+
+      void expectBlocked(WidgetTester tester, String error) {
+        expect(canSend(tester), isFalse);
+        expect(toasts.texts(ToastType.error), [error]);
+        expect(find.textContaining(error, findRichText: true), findsOneWidget);
+      }
+
+      // The gas costs 0.000021 ETH, without the margin
+      for (final (amount, error) in [
+        ('1.999979', null),
+        ('1.999979000000000001', noGas),
+        // One wei less than the balance isn't the maximum
+        ('1.999999999999999999', noGas),
+        ('2.1', 'Insufficient funds'),
+      ]) {
+        testWidgets('is checked when sending $amount of 2 ETH', (tester) async {
+          final token = ethWith('2');
+          await reviewWith(
+            tester,
+            token: token,
+            networkToken: token,
+            amount: amount,
+          );
+          // The amount entered is never changed
+          expect(find.text('$amount ETH '), findsOneWidget);
+          if (error == null) {
+            expect(canSend(tester), isTrue);
+            expect(toasts.shown, isEmpty);
+          } else {
+            expectBlocked(tester, error);
+          }
+          await close(tester);
+        });
+      }
+
+      for (final (balance, isEnough) in [
+        ('0.000021', true),
+        ('0.000020999999999999', false),
+        ('0', false),
+      ]) {
+        testWidgets('of a token is checked with $balance ETH', (tester) async {
+          await reviewWith(
+            tester,
+            token: usdc,
+            networkToken: ethWith(balance),
+            amount: '5',
+          );
+          if (isEnough) {
+            expect(canSend(tester), isTrue);
+            expect(toasts.shown, isEmpty);
+          } else {
+            expectBlocked(tester, noGas);
+          }
+          await close(tester);
+        });
+      }
+
+      testWidgets('is not checked with an unknown balance', (tester) async {
+        await reviewWith(tester, token: usdc, networkToken: null, amount: '5');
+        expect(canSend(tester), isTrue);
+        expect(toasts.shown, isEmpty);
+        await close(tester);
+      });
+
+      testWidgets('is checked again when its price changes', (tester) async {
+        Future<void> estimateAt(int gwei) async {
+          blockchain.price = BigInt.from(gwei) * BigInt.from(1000000000);
+          await tester.pump(const Duration(seconds: 10));
+          await settle(tester);
+        }
+
+        await reviewWith(
+          tester,
+          token: usdc,
+          networkToken: ethWith('0.00003'),
+          amount: '5',
+        );
+        expect(canSend(tester), isTrue);
+
+        await estimateAt(2);
+        expectBlocked(tester, noGas);
+        // The same error isn't shown again
+        await estimateAt(3);
+        expectBlocked(tester, noGas);
+
+        await estimateAt(1);
+        expect(canSend(tester), isTrue);
+        expect(find.textContaining(noGas, findRichText: true), findsNothing);
+        await close(tester);
+      });
     });
 
     testWidgets('more decimals than the token has can not be sent', (

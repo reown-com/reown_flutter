@@ -75,6 +75,9 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   BigInt _gasCost = BigInt.zero;
   Timer? _gasEstimationTimer;
 
+  /// Why the funds aren't enough for this send, if they aren't.
+  String? _fundsError;
+
   void _logger(String m) => _appKitModal.appKit!.core.logger.d(m);
   //
   @override
@@ -127,6 +130,30 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   double get _gasValue =>
       _gasCost / BigInt.from(10).pow(_getDecimals(nativeToken: true));
 
+  /// Checks that the native token pays for [gasCost], and for the amount too
+  /// when it's the token being sent. An unknown balance isn't an error.
+  String? _checkFunds(BigInt gasCost) {
+    if (_amount == BigInt.zero) return 'Insufficient funds';
+
+    final nativeToken = _isContractCall ? _networkTokenData : _sendTokenData;
+    final BigInt balance;
+    try {
+      balance = SolanaSendBuilder.parseUnits(
+        nativeToken?.quantity?.numeric ?? '',
+        int.parse(nativeToken?.quantity?.decimals ?? '18'),
+      );
+    } on Exception {
+      return null;
+    }
+    final nativeAmount = _isContractCall ? BigInt.zero : _amount;
+    if (nativeAmount > balance) return 'Insufficient funds';
+    if (nativeAmount + gasCost > balance) {
+      final symbol = nativeToken?.symbol ?? 'funds';
+      return 'Not enough $symbol to pay the network cost';
+    }
+    return null;
+  }
+
   /// Creates a transaction that sends [amount] base units of the token.
   Transaction _buildTransaction(BigInt amount) {
     if (_isContractCall) {
@@ -172,24 +199,29 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
       // Don't change the transaction while a request is pending
       if (!mounted || _isSending) return;
       //
+      final gasCost = standardGasPrice * estimatedGas;
       // Add a buffer of 10% since this is just an estimation
-      _gasCost =
-          standardGasPrice * estimatedGas * BigInt.from(11) ~/ BigInt.from(10);
+      _gasCost = gasCost * BigInt.from(11) ~/ BigInt.from(10);
 
       _constructTransaction();
 
-      setState(() => _isSendEnabled = _amount > BigInt.zero);
-
-      if (_isSendEnabled) {
-        _gasEstimationTimer ??= Timer.periodic(
-          Duration(seconds: 10),
-          _reEstimateGas,
-        );
-      } else {
+      // Without the buffer, which could block a send that is possible
+      final fundsError = _checkFunds(gasCost);
+      if (fundsError != null && fundsError != _fundsError) {
         _toastService.show(
-          ToastMessage(type: ToastType.error, text: 'Insufficient funds'),
+          ToastMessage(type: ToastType.error, text: fundsError),
         );
       }
+      setState(() {
+        _fundsError = fundsError;
+        _isSendEnabled = fundsError == null;
+      });
+
+      // The gas may cost less later
+      _gasEstimationTimer ??= Timer.periodic(
+        Duration(seconds: 10),
+        _reEstimateGas,
+      );
     } on ArgumentError catch (e) {
       if (!mounted || _isSending) return;
       _toastService.show(
@@ -366,7 +398,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
                       alignment: ui.PlaceholderAlignment.middle,
                     ),
                     TextSpan(
-                      text: ' Review transaction carefully',
+                      text: ' ${_fundsError ?? 'Review transaction carefully'}',
                       style: themeData.textStyles.small400.copyWith(
                         color: themeColors.foreground200,
                       ),
