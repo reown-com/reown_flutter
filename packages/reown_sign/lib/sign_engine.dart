@@ -940,8 +940,9 @@ class ReownSign implements IReownSign {
       _requestHandler(request) != null || onSessionRequest.subscriberCount > 0;
 
   /// Request handlers don't get the request id. They look it up with
-  /// `pendingRequests.getAll().last`, so [request] has to be the last one when
-  /// its handler runs, or the handler would answer a different request.
+  /// `pendingRequests.getAll().last`, and some event subscribers do the same, so
+  /// [request] has to be the last one when it's delivered, or they would answer
+  /// a different request.
   Future<void> _moveToLastPendingRequest(SessionRequest request) async {
     if (pendingRequests.getAll().lastOrNull?.id == request.id) return;
     final id = request.id.toString();
@@ -1424,9 +1425,9 @@ class ReownSign implements IReownSign {
     const method = MethodConstants.WC_SESSION_REQUEST;
     final tvf = pendingTVFRequests[id];
     final handler = _requestHandler(request);
+    unawaited(_moveToLastPendingRequest(request));
     // If a method handler has been set using registerRequestHandler we use it to process the request
     if (handler != null) {
-      unawaited(_moveToLastPendingRequest(request));
       try {
         await handler(topic, request.params);
       } on ReownSignError catch (e) {

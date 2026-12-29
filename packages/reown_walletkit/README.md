@@ -181,10 +181,11 @@ walletKit.onSessionRequest.subscribe((SessionRequestEvent request) {
 });
 ```
 
-Requests that are still pending from a previous launch are delivered too, once per launch and in the order they arrived, until they are answered or expire. Keep in mind:
+Requests that are still pending from a previous launch are delivered too, once per launch and in the order they arrived, until they are answered or expire (5 minutes after they were received). Keep in mind:
 
 - Waiting requests are delivered right after the first subscriber is added. If you use several subscribers, add all of them without awaiting anything in between.
-- Requests whose method has a handler go to the handler instead, also when they come from a previous launch. Register the handlers before subscribing to `onSessionRequest`.
+- Requests whose method has a handler go to the handler instead, also when they come from a previous launch. Register the handlers before subscribing to `onSessionRequest`. If you create `ReownWalletKit` with its constructor and subscribe before calling `init()`, register the handlers before `init()` too.
+- Request handlers don't receive the request id. If you look it up with `pendingRequests.getAll().last`, do it before awaiting anything.
 - `getPendingSessionRequests()` also returns these requests. If you show its result when the app starts, use the request `id` to avoid showing the same request twice.
 
 ### Responding to Requests

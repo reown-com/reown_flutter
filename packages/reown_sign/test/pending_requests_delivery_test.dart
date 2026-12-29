@@ -232,6 +232,23 @@ void main() {
       expect(ids, [3, 1, 2]);
     });
 
+    test('are the last pending request when the subscriber runs', () async {
+      for (final id in [1, 2, 3]) {
+        await receive(id);
+      }
+      await relaunch();
+      await start(wallet);
+      final lookedUp = <(int, int)>[];
+      wallet.onSessionRequest.subscribe((event) {
+        // Some wallets share this lookup between handlers and subscribers.
+        lookedUp.add((event.id, wallet.pendingRequests.getAll().last.id));
+      });
+      await settle();
+
+      expect(lookedUp, [(1, 1), (2, 2), (3, 3)]);
+      expect(wallet.getPendingSessionRequests().keys, ['1', '2', '3']);
+    });
+
     test('are delivered before the ones received during init', () async {
       await receive(2);
       final message = await encrypted(1);
