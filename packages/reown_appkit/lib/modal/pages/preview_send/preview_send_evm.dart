@@ -71,8 +71,13 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   bool _isSendEnabled = false;
   bool _isSending = false;
 
-  /// Estimated cost of the gas, in base units of the native token.
-  BigInt _gasCost = BigInt.zero;
+  static const _requestTimeout = Duration(seconds: 15);
+  static const _balanceTimeout = Duration(seconds: 5);
+
+  /// Estimated cost of the gas, in base units of the native token. It's `null`
+  /// until the first estimation.
+  BigInt? _gasCost;
+  bool _isEstimating = false;
   Timer? _gasEstimationTimer;
 
   /// Why the last estimation failed, if it did.
@@ -130,12 +135,9 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   /// subtracted from it when it's the maximum of the native token.
   BigInt get _amount {
     if (!_isMaxSend) return _originalAmount;
-    final amount = _originalAmount - _gasCost;
+    final amount = _originalAmount - (_gasCost ?? BigInt.zero);
     return amount.isNegative ? BigInt.zero : amount;
   }
-
-  double get _gasValue =>
-      _gasCost / BigInt.from(10).pow(_getDecimals(nativeToken: true));
 
   /// The token that pays the gas.
   TokenBalance get _nativeTokenData =>
@@ -148,11 +150,13 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   /// can't be read. The one in the list of tokens may be outdated.
   Future<BigInt?> _getNativeBalance() async {
     try {
-      final response = await _blockchainService.rawCall(
-        chainId: _sendTokenData.chainId!,
-        method: 'eth_getBalance',
-        params: [_senderAddress, 'latest'],
-      );
+      final response = await _blockchainService
+          .rawCall(
+            chainId: _sendTokenData.chainId!,
+            method: 'eth_getBalance',
+            params: [_senderAddress, 'latest'],
+          )
+          .timeout(_balanceTimeout);
       return hexToInt(response.result as String);
     } catch (e) {
       _logger('[$runtimeType] the native balance can\'t be read: $e');
@@ -192,11 +196,16 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   }
 
   Future<void> _estimateNetworkCost() async {
+    // A slow estimation must not replace the result of a newer one
+    if (_isEstimating) return;
+    _isEstimating = true;
     try {
       if (_transaction == null) _constructTransaction();
       final chainId = _sendTokenData.chainId!;
       final balanceRequest = _getNativeBalance();
-      final gasPrices = await _blockchainService.gasPrice(caip2Chain: chainId);
+      final gasPrices = await _blockchainService
+          .gasPrice(caip2Chain: chainId)
+          .timeout(_requestTimeout);
       final gasPrice = gasPrices.standard;
       if (gasPrice == null) {
         throw const SolanaSendException('Couldn\'t get the network cost');
@@ -207,10 +216,12 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
         throw const SolanaSendException('Insufficient funds');
       }
       //
-      final estimatedGas = await _blockchainService.estimateGas(
-        transaction: _buildTransaction(_originalAmount).toJson(),
-        caip2Chain: chainId,
-      );
+      final estimatedGas = await _blockchainService
+          .estimateGas(
+            transaction: _buildTransaction(_originalAmount).toJson(),
+            caip2Chain: chainId,
+          )
+          .timeout(_requestTimeout);
       // Don't change the transaction while a request is pending
       if (!mounted || _isSending) return;
       //
@@ -238,6 +249,8 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
     } catch (e) {
       if (!mounted || _isSending) return;
       _onEstimationError(e);
+    } finally {
+      _isEstimating = false;
     }
   }
 
@@ -253,10 +266,12 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   }
 
   void _onEstimationError(Object error) {
+    _logger('[$runtimeType] the estimation failed: $error');
+    // Other errors may have the whole response or the URL of the request
     final message = switch (error) {
       ArgumentError(:final name) => 'Invalid ${name ?? 'argument'}',
       JsonRpcError(:final message) => message ?? 'Some error happened',
-      Exception() => error.toString(),
+      SolanaSendException(:final message) => message,
       _ => 'Couldn\'t estimate the network cost',
     };
     if (message != _errorMessage) {
@@ -266,7 +281,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
       _errorMessage = message;
       // After any other error the last transaction is still valid
       if (error is SolanaSendException ||
-          message.toLowerCase().contains('insufficient funds')) {
+          error.toString().toLowerCase().contains('insufficient funds')) {
         _isSendEnabled = false;
       }
     });
@@ -405,11 +420,13 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
             ),
             ReceiveRow(sendData: _sendData),
             const SizedBox.square(dimension: kPadding16),
-            if (_transaction != null)
+            if (_gasCost case final gasCost?)
               DetailsRow(
                 nativeTokenData: _nativeTokenData,
                 sendData: _sendData,
-                requiredGasInTokens: _gasValue,
+                requiredGasInTokens:
+                    gasCost /
+                    BigInt.from(10).pow(_getDecimals(nativeToken: true)),
               ),
             const SizedBox.square(dimension: kPadding16),
             Center(

@@ -199,6 +199,8 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
   /// The balance of the account in the network, or `null` if it can't be read.
   BigInt? nativeBalance = BigInt.from(10).pow(22);
 
+  Completer<void>? balanceBlocker;
+
   /// Thrown by the estimations.
   Object? estimateError;
 
@@ -237,6 +239,7 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
   }) async {
     expect((chainId, method), (_evmChainId, 'eth_getBalance'));
     expect(params, [_evmSender, 'latest']);
+    await balanceBlocker?.future;
     final balance = nativeBalance;
     if (balance == null) throw Exception('No connection');
     return JsonRpcResponse(id: 1, result: '0x${balance.toRadixString(16)}');
@@ -1280,7 +1283,10 @@ void main() {
       });
 
       for (final (error, message) in [
-        (Exception('No connection'), 'Exception: No connection'),
+        (
+          Exception('<html>Bad gateway</html>'),
+          'Couldn\'t estimate the network cost',
+        ),
         (
           const JsonRpcError(code: 0, message: 'Failed to estimate gas'),
           'Failed to estimate gas',
@@ -1298,6 +1304,8 @@ void main() {
           blockchain.estimateError = error;
           await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
           expectBlocked(tester, message);
+          // There isn't a cost to show yet
+          expect(find.text('Network cost'), findsNothing);
 
           blockchain.estimateError = null;
           await tester.pump(const Duration(seconds: 10));
@@ -1316,6 +1324,43 @@ void main() {
           await close(tester);
         });
       }
+
+      testWidgets('estimations do not overlap', (tester) async {
+        await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
+        final blocker = blockchain.estimateBlocker = Completer();
+        final estimates = blockchain.estimates;
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pump(const Duration(seconds: 10));
+        expect(blockchain.estimates, estimates + 1);
+
+        // It's given up after a while
+        blockchain.estimateBlocker = null;
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump(const Duration(seconds: 5));
+        await settle(tester);
+        expect(blockchain.estimates, estimates + 2);
+        expect(canSend(tester), isTrue);
+        blocker.complete();
+        await close(tester);
+      });
+
+      testWidgets('does not wait for a slow balance', (tester) async {
+        blockchain.balanceBlocker = Completer();
+        await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
+        expect(canSend(tester), isFalse);
+        await tester.pump(const Duration(seconds: 5));
+        await settle(tester);
+        expect(canSend(tester), isTrue);
+        await close(tester);
+      });
+
+      testWidgets('is subtracted from the whole balance', (tester) async {
+        blockchain.nativeBalance = wei('2');
+        await reviewWith(tester, token: eth, networkToken: eth, amount: '2');
+        expect(canSend(tester), isTrue);
+        expect(find.text('1.9999769 ETH '), findsOneWidget);
+        await close(tester);
+      });
 
       testWidgets('blocks when a later estimation finds no funds', (
         tester,
