@@ -32,12 +32,14 @@ class AssociatedTokenProgram extends Program {
   /// - `[w]` [associatedTokenAccount] - Associated token account address to be created.
   /// - `[]` [associatedTokenAccountOwner] - Wallet address for the new associated token account.
   /// - `[]` [tokenMint] - The token mint for the new associated token account.
+  /// - `[]` [tokenProgramId] - The program that owns the mint (default: [TokenProgram]).
   static TransactionInstruction _createInstruction(
     final AssociatedTokenInstruction instruction, {
     required final Pubkey fundingAccount,
     required final Pubkey associatedTokenAccount,
     required final Pubkey associatedTokenAccountOwner,
     required final Pubkey tokenMint,
+    final Pubkey? tokenProgramId,
   }) {
     // 0. `[writeable,signer]` Funding account (must be a system account)
     // 1. `[writeable]` Associated token account address to be created
@@ -51,7 +53,7 @@ class AssociatedTokenProgram extends Program {
       AccountMeta(associatedTokenAccountOwner),
       AccountMeta(tokenMint),
       AccountMeta(SystemProgram.programId),
-      AccountMeta(TokenProgram.programId),
+      AccountMeta(tokenProgramId ?? TokenProgram.programId),
     ];
 
     return _instance.createTransactionIntruction(instruction, keys: keys);
@@ -66,11 +68,13 @@ class AssociatedTokenProgram extends Program {
   /// - `[w]` [associatedTokenAccount] - Associated token account address to be created.
   /// - `[]` [associatedTokenAccountOwner] - Wallet address for the new associated token account.
   /// - `[]` [tokenMint] - The token mint for the new associated token account.
+  /// - `[]` [tokenProgramId] - The program that owns the mint (default: [TokenProgram]).
   static TransactionInstruction create({
     required final Pubkey fundingAccount,
     required final Pubkey associatedTokenAccount,
     required final Pubkey associatedTokenAccountOwner,
     required final Pubkey tokenMint,
+    final Pubkey? tokenProgramId,
   }) {
     return _createInstruction(
       AssociatedTokenInstruction.create,
@@ -78,6 +82,7 @@ class AssociatedTokenProgram extends Program {
       associatedTokenAccount: associatedTokenAccount,
       associatedTokenAccountOwner: associatedTokenAccountOwner,
       tokenMint: tokenMint,
+      tokenProgramId: tokenProgramId,
     );
   }
 
@@ -89,12 +94,13 @@ class AssociatedTokenProgram extends Program {
   ///   2. `[]` Wallet address for the new associated token account
   ///   3. `[]` The token mint for the new associated token account
   ///   4. `[]` System program
-  ///   5. `[]` SPL Token program
+  ///   5. `[]` SPL Token program, or [tokenProgramId] if provided
   static TransactionInstruction createIdempotent({
     required final Pubkey fundingAccount,
     required final Pubkey associatedTokenAccount,
     required final Pubkey associatedTokenAccountOwner,
     required final Pubkey tokenMint,
+    final Pubkey? tokenProgramId,
   }) {
     return _createInstruction(
       AssociatedTokenInstruction.createIdempotent,
@@ -102,6 +108,7 @@ class AssociatedTokenProgram extends Program {
       associatedTokenAccount: associatedTokenAccount,
       associatedTokenAccountOwner: associatedTokenAccountOwner,
       tokenMint: tokenMint,
+      tokenProgramId: tokenProgramId,
     );
   }
 

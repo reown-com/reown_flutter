@@ -601,6 +601,9 @@ class TokenProgram extends Program {
   /// ### Data:
   /// - [amount] - The amount of tokens to transfer.
   /// - [decimals] - Expected number of base 10 digits to the right of the decimal place.
+  ///
+  /// [tokenProgramId] is the program that owns the mint (default: [TokenProgram]). Token-2022 uses
+  /// the same instruction.
   static TransactionInstruction transferChecked({
     // Keys
     required final Pubkey source,
@@ -611,6 +614,7 @@ class TokenProgram extends Program {
     // Data
     required final bu64 amount,
     required final u8 decimals,
+    final Pubkey? tokenProgramId,
   }) {
     // * Single owner/delegate
     // 0. `[w]` The source account.
@@ -637,11 +641,18 @@ class TokenProgram extends Program {
       borsh.u8.encode(decimals),
     ];
 
-    return _instance.createTransactionIntruction(
+    final instruction = _instance.createTransactionIntruction(
       TokenInstruction.transferChecked,
       keys: keys,
       data: data,
     );
+    return tokenProgramId == null
+        ? instruction
+        : TransactionInstruction(
+            keys: instruction.keys,
+            programId: tokenProgramId,
+            data: instruction.data,
+          );
   }
 
   /// Approves a delegate.  A delegate is given the authority over tokens on behalf of the source

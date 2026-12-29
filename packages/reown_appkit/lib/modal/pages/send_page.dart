@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import 'package:reown_appkit/modal/constants/key_constants.dart';
 import 'package:reown_appkit/modal/models/send_data.dart';
 import 'package:reown_appkit/modal/pages/preview_send/preview_send_page.dart';
+import 'package:reown_appkit/modal/pages/preview_send/solana_send_builder.dart';
 import 'package:reown_appkit/modal/pages/select_token_page.dart';
 import 'package:reown_appkit/modal/services/analytics_service/i_analytics_service.dart';
 import 'package:reown_appkit/modal/services/analytics_service/models/analytics_event.dart';
@@ -58,6 +59,12 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
         (element) =>
             element.address == null &&
             element.chainId == _selectedToken.chainId,
+      );
+    } else if (namespace == NetworkUtils.solana) {
+      _networkToken = cachedTokens.firstWhereOrNull(
+        (element) =>
+            element.chainId == _selectedToken.chainId &&
+            SolanaSendBuilder.isNativeToken(element.address),
       );
     } else {
       _networkToken = TokenBalance.fromJson(_selectedToken.toJson());

@@ -86,7 +86,8 @@ class AccountInfo<T> extends BorshObject with DataSerializableMixin {
     owner: json['owner'],
     data: DataSerializableMixin.decode(json['data']),
     executable: json['executable'],
-    rentEpoch: json['rentEpoch'],
+    // Rent exempt accounts use the max u64, which is decoded as a double.
+    rentEpoch: (json['rentEpoch'] as num?)?.toInt() ?? 0,
   );
 
   /// {@macro solana_common.Serializable.tryFromJson}

@@ -207,13 +207,16 @@ class Pubkey extends Serializable {
   }
 
   /// Finds the associated token address for an existing [wallet] and [tokenMint].
+  ///
+  /// [tokenProgramId] is the program that owns the mint (default: [TokenProgram]).
   static ProgramAddress findAssociatedTokenAddress(
     final Pubkey wallet,
-    final Pubkey tokenMint,
-  ) {
+    final Pubkey tokenMint, {
+    final Pubkey? tokenProgramId,
+  }) {
     return Pubkey.findProgramAddress([
       wallet.toBytes(),
-      TokenProgram.programId.toBytes(),
+      (tokenProgramId ?? TokenProgram.programId).toBytes(),
       tokenMint.toBytes(),
     ], AssociatedTokenProgram.programId);
   }
