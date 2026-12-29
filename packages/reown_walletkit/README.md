@@ -47,7 +47,14 @@ final walletKit = await ReownWalletKit.createInstance(
     icons: ['https://mywallet.com/icon.png'],
   ),
 );
+
+// Register the request handlers, if any, and then the listeners. Do it right
+// after `createInstance`, without awaiting anything in between.
+walletKit.onSessionProposal.subscribe(onSessionProposal);
+walletKit.onSessionRequest.subscribe(onSessionRequest);
 ```
+
+Session requests that were not answered before the app was closed, and the ones received while `createInstance` was running, are delivered through `onSessionRequest` when you subscribe to it. See [Listening for Session Requests](#listening-for-session-requests).
 
 ### Pairing
 
@@ -166,15 +173,20 @@ walletKit.registerRequestHandler(
 Listen for incoming session requests:
 
 ```dart
-walletKit.onSessionRequest.subscribe((SessionRequestEvent? event) {
-  if (event != null) {
-    final request = event.params;
-    print('Method: ${request.method}');
-    print('Params: ${request.params}');
-    // Handle the request
-  }
+walletKit.onSessionRequest.subscribe((SessionRequestEvent request) {
+  print('Id: ${request.id}');
+  print('Method: ${request.method}');
+  print('Params: ${request.params}');
+  // Handle the request
 });
 ```
+
+Requests that are still pending from a previous launch are delivered too, once per launch and in the order they arrived, until they are answered or expire (5 minutes after they were received). Keep in mind:
+
+- Waiting requests are delivered right after the first subscriber is added. If you use several subscribers, add all of them without awaiting anything in between.
+- Requests whose method has a handler go to the handler instead, also when they come from a previous launch. Register the handlers before subscribing to `onSessionRequest`. If you create `ReownWalletKit` with its constructor and subscribe before calling `init()`, register the handlers before `init()` too.
+- Request handlers don't receive the request id. If you look it up with `pendingRequests.getAll().last`, do it before awaiting anything.
+- `getPendingSessionRequests()` also returns these requests. If you show its result when the app starts, use the request `id` to avoid showing the same request twice.
 
 ### Responding to Requests
 

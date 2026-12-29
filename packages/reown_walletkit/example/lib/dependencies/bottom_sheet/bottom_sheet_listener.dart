@@ -23,6 +23,13 @@ class BottomSheetListenerState extends State<BottomSheetListener> {
     super.initState();
     _bottomSheetService = GetIt.I<IBottomSheetService>();
     _bottomSheetService.currentSheet.addListener(_showBottomSheet);
+    // A request left pending by the previous launch can queue its sheet before
+    // this widget is mounted.
+    if (_bottomSheetService.currentSheet.value != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showBottomSheet();
+      });
+    }
   }
 
   @override
