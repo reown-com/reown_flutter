@@ -422,6 +422,24 @@ void main() {
       },
     );
 
+    test('a link request answered after it expired is rejected once through '
+        'the link', () async {
+      final wallet = await startWallet();
+      wallet.sign.registerRequestHandler(
+        chainId: _chainId,
+        method: 'personal_sign',
+        handler: (_, __) async {
+          await wallet.core.expirer.set('1', 0);
+          await answer(wallet, 1);
+        },
+      );
+      await receiveByLink(wallet, await requestLink(wallet, 1));
+
+      expect(payloadFromLink(openedLinks.single)['error'], isNotNull);
+      expect(wallet.relay.published, isEmpty);
+      expect(wallet.sign.getPendingSessionRequests(), isEmpty);
+    });
+
     test('the same envelope twice fires one event', () async {
       final wallet = await startWallet();
       final ids = sessionRequestIds(wallet);
@@ -587,6 +605,30 @@ void main() {
         expect(wallet.relay.published, hasLength(1));
       }
     });
+
+    test(
+      'a request not answered before a restart can be opened again',
+      () async {
+        final dapp = await startClient(metadata: _dappMetadata);
+        final wallet = await startClient();
+        final (response, requests) = await authenticate(dapp, wallet);
+        expect(requests, hasLength(1));
+
+        final restarted = await startClient(previous: wallet);
+        final again = <SessionAuthRequest>[];
+        restarted.sign.onSessionAuthRequest.subscribe(again.add);
+        await receiveByLink(restarted, '${response.uri}');
+        expect(again.single.id, requests.single.id);
+
+        await restarted.sign.rejectSessionAuthenticate(
+          id: again.single.id,
+          reason: const ReownSignError(code: 5000, message: 'rejected'),
+        );
+        await receiveByLink(restarted, '${response.uri}');
+        expect(again, hasLength(1));
+      },
+      skip: _needsCoreRelease,
+    );
 
     test('the same envelope twice fires one event', () async {
       final dapp = await startClient(metadata: _dappMetadata);

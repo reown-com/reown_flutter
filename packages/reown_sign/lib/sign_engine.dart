@@ -595,8 +595,12 @@ class ReownSign implements IReownSign {
       );
     }
 
+    if (appLink != null) _requestsAnsweredByLink.add(response.id);
     await _deletePendingRequest(response.id);
   }
+
+  /// Ids of the requests answered through a link in this launch
+  final Set<int> _requestsAnsweredByLink = {};
 
   /// Maps a request using chainId:event to its handler
   final Map<String, dynamic Function(String, dynamic)?> _eventHandlers = {};
@@ -1386,8 +1390,7 @@ class ReownSign implements IReownSign {
     TVFData? tvf,
     bool fromHandler = false,
   }) async {
-    final answered = fromHandler && !pendingRequests.has('${payload.id}');
-    if (transportType.isLinkMode && answered) {
+    if (fromHandler && _requestsAnsweredByLink.contains(payload.id)) {
       // The handler failed after it answered: don't open the dapp again
       return;
     }
@@ -2552,6 +2555,7 @@ class ReownSign implements IReownSign {
     }
 
     await sessionAuthRequests.delete(id.toString());
+    _linkAuthRequests.remove(id)?.complete();
     await core.pairing.activate(topic: pendingRequest.pairingTopic);
 
     final result = WcSessionAuthRequestResult(
@@ -2625,6 +2629,7 @@ class ReownSign implements IReownSign {
     );
 
     await sessionAuthRequests.delete(id.toString());
+    _linkAuthRequests.remove(id)?.complete();
     await _deleteProposal(id);
   }
 
@@ -2639,6 +2644,10 @@ class ReownSign implements IReownSign {
   //     ),
   //   );
   // }
+
+  /// Session authenticate requests received through a link in this launch and
+  /// not answered yet, by id
+  final Map<int, Completer<void>> _linkAuthRequests = {};
 
   void _onSessionAuthenticateRequest(
     String topic,
@@ -2710,6 +2719,13 @@ class ReownSign implements IReownSign {
           transportType: transportType,
         ),
       );
+
+      if (transportType.isLinkMode) {
+        // Nothing delivers the request again after a restart, so its link must
+        // keep working until it's answered.
+        final answered = _linkAuthRequests[payload.id] ??= Completer<void>();
+        await answered.future;
+      }
     } on ReownSignError catch (err) {
       final receiverPublicKey = saRequest.requester.publicKey;
       final senderPublicKey = await core.crypto.generateKeyPair();
@@ -3060,11 +3076,10 @@ class ReownSign implements IReownSign {
           if (signedXdr != null) {
             final id = response.id;
             final chainId = pendingTVFRequests[id]?.chainId;
-            final computedHash =
-                StellarChainUtils.getStellarTxHashFromSignedXdr(
-                  signedXdr.toString(),
-                  chainId: chainId,
-                );
+            final computedHash = StellarChainUtils.getStellarTxHashFromSignedXdr(
+              signedXdr.toString(),
+              chainId: chainId,
+            );
             return <String>[computedHash];
           }
         } catch (e) {
