@@ -131,7 +131,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
       _transaction = Transaction(
         from: EthereumAddress.fromHex(_senderAddress),
         to: EthereumAddress.fromHex(contractAddress),
-        data: utf8.encode(
+        data: hexToBytes(
           constructCallData(
             _recipientAddress,
             _valueToBigInt(actualValueToSend),
@@ -166,7 +166,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
         transaction: _isContractCall
             ? _transaction!
                   .copyWith(
-                    data: utf8.encode(
+                    data: hexToBytes(
                       constructCallData(
                         _recipientAddress,
                         _valueToBigInt(_originalSendValue.toDouble()),

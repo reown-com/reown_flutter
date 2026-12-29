@@ -170,6 +170,9 @@ class _FakeWidgetStack extends Fake
 
 class _FakeBlockchain extends Fake implements IBlockChainService {
   int estimates = 0;
+
+  /// The last transaction estimated.
+  Map<String, dynamic>? estimated;
   BigInt gas = BigInt.from(21000);
   Completer<void>? estimateBlocker;
 
@@ -189,6 +192,7 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
     required String caip2Chain,
   }) async {
     estimates++;
+    estimated = transaction;
     await estimateBlocker?.future;
     return gas;
   }
@@ -888,6 +892,40 @@ void main() {
       );
       await settle(tester);
     }
+
+    testWidgets('sends a token with a transfer of its contract', (
+      tester,
+    ) async {
+      const contract = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+      await pumpPage(
+        tester,
+        PreviewSendPage(
+          sendData: SendData(amount: '0.01', address: _evmRecipient),
+          sendTokenData: _token(
+            'USDC',
+            chainId: _evmChainId,
+            address: '$_evmChainId:$contract',
+          ),
+          networkTokenData: eth,
+        ),
+        _evmChainId,
+      );
+      await settle(tester);
+      // transfer(address,uint256) with 10,000 base units
+      final data =
+          '0xa9059cbb'
+          '${_evmRecipient.substring(2).padLeft(64, '0')}'
+          '${'2710'.padLeft(64, '0')}';
+      expect(blockchain.estimated, containsPair('data', data));
+
+      sendButton(tester).onTap!();
+      await settle(tester);
+      final transaction = modal.requests.single.params.single as Map;
+      expect(transaction['to'], contract);
+      expect(transaction['data'], data);
+      expect(transaction['value'], anyOf(isNull, '0x0'));
+      await close(tester);
+    });
 
     testWidgets('two taps make one request', (tester) async {
       await review(tester);
