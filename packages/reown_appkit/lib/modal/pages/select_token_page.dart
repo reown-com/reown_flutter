@@ -8,7 +8,7 @@ import 'package:reown_appkit/modal/constants/style_constants.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/i_blockchain_service.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/models/token_balance.dart';
 import 'package:reown_appkit/modal/services/explorer_service/i_explorer_service.dart';
-import 'package:reown_appkit/modal/utils/core_utils.dart';
+import 'package:reown_appkit/modal/utils/display_amount.dart';
 import 'package:reown_appkit/modal/widgets/navigation/navbar.dart';
 import 'package:reown_appkit/modal/widgets/modal_provider.dart';
 import 'package:reown_appkit/modal/widgets/icons/rounded_icon.dart';
@@ -155,14 +155,14 @@ class _SelectTokenPageState extends State<SelectTokenPage> {
                   color: themeColors.foreground100,
                 ),
                 subtitle:
-                    '${CoreUtils.formatStringBalance(_tokens[index].quantity?.numeric ?? '0.0')} ${_tokens[index].symbol ?? ''}',
+                    '${DisplayAmount.tokenBalance(_tokens[index].quantity?.numeric)} ${_tokens[index].symbol ?? ''}',
                 subtitleStyle: themeData.textStyles.small400.copyWith(
                   color: themeColors.foreground200,
                 ),
                 trailing: Row(
                   children: [
                     Text(
-                      '\$${CoreUtils.formatChainBalance(_tokens[index].value)}',
+                      DisplayAmount.fiat(_tokens[index].value),
                       style: themeData.textStyles.paragraph500.copyWith(
                         color: themeColors.foreground100,
                       ),

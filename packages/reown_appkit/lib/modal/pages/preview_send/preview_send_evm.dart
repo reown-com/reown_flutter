@@ -18,6 +18,7 @@ import 'package:reown_appkit/modal/services/blockchain_service/models/token_bala
 import 'package:reown_appkit/modal/services/toast_service/i_toast_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/models/toast_message.dart';
 import 'package:reown_appkit/modal/utils/core_utils.dart';
+import 'package:reown_appkit/modal/utils/display_amount.dart';
 import 'package:reown_appkit/modal/widgets/icons/rounded_icon.dart';
 import 'package:reown_appkit/modal/widgets/widget_stack/i_widget_stack.dart';
 import 'package:reown_appkit/reown_appkit.dart';
@@ -113,6 +114,16 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
     final decimals = _getDecimals(nativeToken: false);
     final factor = BigInt.from(pow(10, decimals));
     return BigInt.from(value * factor.toDouble());
+  }
+
+  /// The amount of the transaction, which pays the gas when it's the maximum.
+  String get _displayAmount {
+    final amount =
+        _originalSendValue.toDouble() - (_isMaxSend ? _gasValue : 0.0);
+    return DisplayAmount.exact(
+      max(0.0, amount).toString(),
+      decimals: _getDecimals(nativeToken: false),
+    );
   }
 
   Future<void> _constructTransaction() async {
@@ -344,7 +355,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
             SendRow(
               sendTokenData: _sendTokenData,
               sendData: _sendData,
-              originalSendValue: _originalSendValue,
+              displayAmount: _displayAmount,
             ),
             const SizedBox.square(dimension: kPadding6),
             Padding(

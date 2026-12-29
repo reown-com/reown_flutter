@@ -17,6 +17,7 @@ import 'package:reown_appkit/modal/services/blockchain_service/models/token_bala
 import 'package:reown_appkit/modal/services/toast_service/i_toast_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/models/toast_message.dart';
 import 'package:reown_appkit/modal/utils/core_utils.dart';
+import 'package:reown_appkit/modal/utils/display_amount.dart';
 import 'package:reown_appkit/modal/widgets/icons/rounded_icon.dart';
 import 'package:reown_appkit/modal/widgets/widget_stack/i_widget_stack.dart';
 import 'package:reown_appkit/reown_appkit.dart' hide TransactionExtension;
@@ -282,9 +283,7 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
             SendRow(
               sendTokenData: _sendTokenData,
               sendData: _sendData,
-              originalSendValue: _originalSendValue,
-              // Exact amount, without rounding
-              displayAmount: _isContractCall ? _sendData.amount : null,
+              displayAmount: DisplayAmount.exact(_sendData.amount),
             ),
             const SizedBox.square(dimension: kPadding6),
             Padding(

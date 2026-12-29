@@ -14,7 +14,7 @@ import 'package:reown_appkit/modal/services/analytics_service/models/analytics_e
 import 'package:reown_appkit/modal/services/blockchain_service/i_blockchain_service.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/models/token_balance.dart';
 import 'package:reown_appkit/modal/services/explorer_service/i_explorer_service.dart';
-import 'package:reown_appkit/modal/utils/core_utils.dart';
+import 'package:reown_appkit/modal/utils/display_amount.dart';
 import 'package:reown_appkit/modal/widgets/buttons/network_button.dart';
 import 'package:reown_appkit/modal/widgets/buttons/simple_icon_button.dart';
 import 'package:reown_appkit/modal/widgets/icons/rounded_icon.dart';
@@ -153,12 +153,11 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     );
     final themeData = ReownAppKitModalTheme.getDataOf(context);
     final themeColors = ReownAppKitModalTheme.colorsOf(context);
-    final tokenPrice = (_selectedToken.price ?? 0.0).toStringAsFixed(2);
+    final tokenPrice = _selectedToken.price ?? 0.0;
     final sendAmount = _sendData.amount ?? '0.0';
     double sendInFIAT = 0.0;
     if ((_sendData.amount ?? '').isNotEmpty) {
-      sendInFIAT =
-          (double.tryParse(sendAmount) ?? 0.0) * double.parse(tokenPrice);
+      sendInFIAT = (double.tryParse(sendAmount) ?? 0.0) * tokenPrice;
     }
     return ModalNavbar(
       title: 'Send',
@@ -258,8 +257,8 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
                           child: Row(
                             children: [
                               Text(
-                                CoreUtils.formatStringBalance(
-                                  _selectedToken.quantity?.numeric ?? '',
+                                DisplayAmount.tokenBalance(
+                                  _selectedToken.quantity?.numeric,
                                 ),
                                 style: themeData.textStyles.small400.copyWith(
                                   color: themeColors.foreground200,
@@ -284,7 +283,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
                   child: Padding(
                     padding: const EdgeInsets.only(right: 4.0),
                     child: Text(
-                      '\$${CoreUtils.formatChainBalance(sendInFIAT, precision: 3)}',
+                      DisplayAmount.fiat(sendInFIAT),
                       style: themeData.textStyles.small400.copyWith(
                         color: themeColors.foreground200,
                       ),

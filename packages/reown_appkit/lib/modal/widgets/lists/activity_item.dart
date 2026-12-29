@@ -8,7 +8,7 @@ import 'package:reown_appkit/modal/constants/style_constants.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/models/wallet_activity.dart';
 import 'package:reown_appkit/modal/services/explorer_service/i_explorer_service.dart';
 import 'package:reown_appkit/modal/theme/public/appkit_modal_theme.dart';
-import 'package:reown_appkit/modal/utils/core_utils.dart';
+import 'package:reown_appkit/modal/utils/display_amount.dart';
 import 'package:reown_appkit/modal/utils/render_utils.dart';
 import 'package:reown_appkit/modal/widgets/icons/rounded_icon.dart';
 import 'package:reown_appkit/modal/widgets/lists/list_items/base_list_item.dart';
@@ -191,20 +191,14 @@ class ActivityListItem extends StatelessWidget {
     //
     final transfers = activity.transfers ?? <Transfer>[];
     final transferValue1 = transfers.isNotEmpty
-        ? CoreUtils.formatStringBalance(
-            transfers.first.quantity?.numeric ?? '',
-            precision: 3,
-          )
+        ? DisplayAmount.tokenBalance(transfers.first.quantity?.numeric)
         : null;
     final transferSymbol1 = transfers.isNotEmpty
         ? transfers.first.fungibleInfo?.symbol
         : null;
     //
     final transferValue2 = transfers.length > 1
-        ? CoreUtils.formatStringBalance(
-            transfers.last.quantity?.numeric ?? '',
-            precision: 3,
-          )
+        ? DisplayAmount.tokenBalance(transfers.last.quantity?.numeric)
         : null;
     final transferSymbol2 = transfers.length > 1
         ? transfers.last.fungibleInfo?.symbol
