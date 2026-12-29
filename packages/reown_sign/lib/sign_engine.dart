@@ -564,13 +564,16 @@ class ReownSign implements IReownSign {
       '[$runtimeType] _collect Response TVF, id: ${response.id}, $tvf',
     );
 
-    final session = sessions.get(topic);
-    final isLinkModeSession = session?.transportType.isLinkMode ?? false;
-    if (!isLinkModeSession) {
+    // Use the channel the request arrived on, not the session's: a session
+    // switches to link mode while relay requests can still be pending.
+    final pendingRequest = pendingRequests.get(response.id.toString());
+    final appLink = _getResponseAppLink(
+      sessions.get(topic)?.peer.metadata,
+      pendingRequest?.transportType,
+    );
+    if (appLink == null) {
       _confirmOnlineStateOrThrow();
     }
-
-    final appLink = _getAppLinkIfEnabled(session?.peer.metadata);
 
     if (response.result != null) {
       await core.pairing.sendResult(
@@ -1281,6 +1284,11 @@ class ReownSign implements IReownSign {
     TransportType transportType = TransportType.relay,
     String? encryptedMessage,
   ]) async {
+    // A link can be opened again while its request is waiting for an answer
+    if (transportType.isLinkMode && pendingRequests.has('${payload.id}')) {
+      return;
+    }
+
     try {
       final request = WcSessionRequestRequest.fromJson(payload.params);
       await _isValidRequest(topic, request.chainId, request.request);
@@ -1329,24 +1337,26 @@ class ReownSign implements IReownSign {
         try {
           await handler(topic, request.request.params);
         } on ReownSignError catch (e) {
-          await core.pairing.sendError(
-            payload.id,
+          await _rejectSessionRequest(
             topic,
-            payload.method,
+            payload,
             JsonRpcError.fromJson(e.toJson()),
+            transportType,
             tvf: tvf,
+            fromHandler: true,
           );
           await _deletePendingRequest(payload.id);
         } on ReownSignErrorSilent catch (_) {
           // Do nothing on silent error
           await _deletePendingRequest(payload.id);
         } catch (err) {
-          await core.pairing.sendError(
-            payload.id,
+          await _rejectSessionRequest(
             topic,
-            payload.method,
+            payload,
             JsonRpcError.invalidParams(err.toString()),
+            transportType,
             tvf: tvf,
+            fromHandler: true,
           );
           await _deletePendingRequest(payload.id);
         }
@@ -1357,12 +1367,46 @@ class ReownSign implements IReownSign {
         );
       }
     } on ReownSignError catch (err) {
+      await _rejectSessionRequest(
+        topic,
+        payload,
+        JsonRpcError.invalidParams(err.message),
+        transportType,
+      );
+    }
+  }
+
+  /// Sends the [error] of a request that the engine rejects itself, through
+  /// the channel the request arrived on.
+  Future<void> _rejectSessionRequest(
+    String topic,
+    JsonRpcRequest payload,
+    JsonRpcError error,
+    TransportType transportType, {
+    TVFData? tvf,
+    bool fromHandler = false,
+  }) async {
+    final answered = fromHandler && !pendingRequests.has('${payload.id}');
+    if (transportType.isLinkMode && answered) {
+      // The handler failed after it answered: don't open the dapp again
+      return;
+    }
+
+    try {
       await core.pairing.sendError(
         payload.id,
         topic,
         payload.method,
-        JsonRpcError.invalidParams(err.message),
+        error,
+        appLink: _getResponseAppLink(
+          sessions.get(topic)?.peer.metadata,
+          transportType,
+        ),
+        tvf: tvf,
       );
+    } on ReownCoreError catch (e, s) {
+      // The dapp's link could not be opened
+      core.logger.e('[$runtimeType] _rejectSessionRequest: $e', stackTrace: s);
     }
   }
 
@@ -2523,7 +2567,10 @@ class ReownSign implements IReownSign {
       MethodConstants.WC_SESSION_AUTHENTICATE,
       result.toJson(),
       encodeOptions: encodeOpts,
-      appLink: _getAppLinkIfEnabled(pendingRequest.requester.metadata),
+      appLink: _getResponseAppLink(
+        pendingRequest.requester.metadata,
+        pendingRequest.transportType,
+      ),
     );
 
     return ApproveResponse(topic: sessionTopic, session: session);
@@ -2571,7 +2618,10 @@ class ReownSign implements IReownSign {
       JsonRpcError(code: reason.code, message: reason.message),
       encodeOptions: encodeOpts,
       rpcOptions: rpcOpts?['reject'],
-      appLink: _getAppLinkIfEnabled(pendingRequest.requester.metadata),
+      appLink: _getResponseAppLink(
+        pendingRequest.requester.metadata,
+        pendingRequest.transportType,
+      ),
     );
 
     await sessionAuthRequests.delete(id.toString());
@@ -2631,7 +2681,7 @@ class ReownSign implements IReownSign {
         encryptedMessage,
       );
 
-      sessionAuthRequests.set(
+      await sessionAuthRequests.set(
         payload.id.toString(),
         PendingSessionAuthRequest(
           id: payload.id,
@@ -2723,6 +2773,16 @@ class ReownSign implements IReownSign {
   String? _getAppLinkIfEnabled(PairingMetadata? peerMetadata) {
     final isLinkMode = _isLinkModeEnabled(peerMetadata);
     return isLinkMode ? peerMetadata?.redirect?.universal : null;
+  }
+
+  /// The link to answer a request that arrived through [transportType], or null
+  /// if the response has to go through the relay.
+  String? _getResponseAppLink(
+    PairingMetadata? peerMetadata,
+    TransportType? transportType,
+  ) {
+    if (transportType?.isLinkMode != true) return null;
+    return _getAppLinkIfEnabled(peerMetadata);
   }
 
   @override
@@ -3000,10 +3060,11 @@ class ReownSign implements IReownSign {
           if (signedXdr != null) {
             final id = response.id;
             final chainId = pendingTVFRequests[id]?.chainId;
-            final computedHash = StellarChainUtils.getStellarTxHashFromSignedXdr(
-              signedXdr.toString(),
-              chainId: chainId,
-            );
+            final computedHash =
+                StellarChainUtils.getStellarTxHashFromSignedXdr(
+                  signedXdr.toString(),
+                  chainId: chainId,
+                );
             return <String>[computedHash];
           }
         } catch (e) {

@@ -564,6 +564,8 @@ class Pairing implements IPairing {
     String? appLink,
     TVFData? tvf,
   }) async {
+    _linkModeRequests.remove(id)?.complete();
+
     final payload = JsonRpcUtils.formatJsonRpcResponse<dynamic>(id, result);
     final resultId = payload['id'] as int;
 
@@ -706,6 +708,8 @@ class Pairing implements IPairing {
     String? appLink,
     TVFData? tvf,
   }) async {
+    _linkModeRequests.remove(id)?.complete();
+
     final Map<String, dynamic> payload = JsonRpcUtils.formatJsonRpcError(
       id,
       error,
@@ -866,12 +870,12 @@ class Pairing implements IPairing {
     await _resubscribeAll();
   }
 
-  void _onLinkModeMessageEvent(MessageEvent? event) async {
+  void _onLinkModeMessageEvent(MessageEvent? event) {
     if (event == null) {
       return;
     }
 
-    _processEvent(event, isLinkMode: true);
+    event.processed = _processEvent(event, isLinkMode: true);
   }
 
   void _onRelayMessageEvent(MessageEvent? event) async {
@@ -882,7 +886,15 @@ class Pairing implements IPairing {
     _processEvent(event, isLinkMode: false);
   }
 
-  void _processEvent(MessageEvent event, {bool isLinkMode = false}) async {
+  /// Link mode requests being handled, by id. Completed when they are answered.
+  final Map<int, Completer<void>> _linkModeRequests = {};
+
+  /// Returns whether the message could be processed. In link mode it completes
+  /// once the request is handled.
+  Future<bool> _processEvent(
+    MessageEvent event, {
+    bool isLinkMode = false,
+  }) async {
     // If we have a reciever public key for the topic, use it
     ReceiverPublicKey? receiverPublicKey = topicToReceiverPublicKey.get(
       event.topic,
@@ -919,7 +931,7 @@ class Pairing implements IPairing {
           );
 
     if (payloadString == null) {
-      return;
+      return false;
     }
 
     Map<String, dynamic> data = jsonDecode(payloadString);
@@ -927,14 +939,19 @@ class Pairing implements IPairing {
     // If it's an rpc request, handle it
     if (data.containsKey('method')) {
       final request = JsonRpcRequest.fromJson(data);
+      final answered = Completer<void>();
+      if (isLinkMode) {
+        _linkModeRequests[request.id] = answered;
+      }
 
+      dynamic handled;
       if (routerMapRequest.containsKey(request.method)) {
         final function = routerMapRequest[request.method]!.function;
         // Handlers that also take the encrypted message (as received) get it
         // as a fifth argument, e.g. to bind a Verify v2 attestation to it.
         // Handlers registered with the four-argument signature still work.
         if (function is EncryptedMessageRequestFunction) {
-          function(
+          handled = function(
             event.topic,
             request,
             event.attestation,
@@ -942,7 +959,7 @@ class Pairing implements IPairing {
             event.message,
           );
         } else {
-          function(
+          handled = function(
             event.topic,
             request,
             event.attestation,
@@ -962,6 +979,14 @@ class Pairing implements IPairing {
             method: request.method,
           ),
         );
+
+        // A handler can keep running after it sent the response, so the request
+        // counts as processed as soon as it's answered.
+        try {
+          await Future.any([Future.value(handled), answered.future]);
+        } finally {
+          _linkModeRequests.remove(request.id);
+        }
       }
       // Otherwise handle it as a response
     } else {
@@ -993,6 +1018,7 @@ class Pairing implements IPairing {
         }
       }
     }
+    return true;
   }
 
   bool _isSessionAuthRejectedError(String method, JsonRpcError? error) {

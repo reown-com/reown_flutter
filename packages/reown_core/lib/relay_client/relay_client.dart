@@ -77,6 +77,9 @@ class RelayClient implements IRelayClient {
   /// Stores all the subs that haven't been completed
   Map<String, Future<dynamic>> pendingSubscriptions = {};
 
+  /// Link mode messages being processed, not recorded yet
+  final Set<String> _linkModeMessagesInProgress = {};
+
   IMessageTracker messageTracker;
   IGenericStore<String> topicMap;
   final IWebSocketHandler socketHandler;
@@ -429,16 +432,28 @@ class RelayClient implements IRelayClient {
     final recorded = messageTracker.messageIsRecorded(topic, message);
     if (recorded) return true;
 
-    // Broadcast the message
-    onLinkModeMessage.broadcast(
-      MessageEvent(
+    final messageKey = '$topic:$message';
+    if (!_linkModeMessagesInProgress.add(messageKey)) return true;
+
+    try {
+      // Broadcast the message
+      final event = MessageEvent(
         topic,
         message,
         DateTime.now().millisecondsSinceEpoch,
         null,
         TransportType.linkMode,
-      ),
-    );
+      );
+      final delivered = onLinkModeMessage.broadcast(event);
+
+      // Unlike a relay message, record it after it's processed: if the app is
+      // closed before the request is saved, the link can deliver it again.
+      if (await (event.processed ?? Future.value(delivered))) {
+        await messageTracker.recordMessageEvent(topic, message);
+      }
+    } finally {
+      _linkModeMessagesInProgress.remove(messageKey);
+    }
     return true;
   }
 
