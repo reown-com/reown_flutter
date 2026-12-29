@@ -136,9 +136,13 @@ class _FakeToasts extends Fake implements IToastService {
 
 class _FakeAnalytics extends Fake implements IAnalyticsService {
   final List<String> events = [];
+  final List<String?> amounts = [];
 
   @override
-  Future<void> sendEvent(BasicCoreEvent event) async => events.add(event.event);
+  Future<void> sendEvent(BasicCoreEvent event) async {
+    events.add(event.event);
+    amounts.add(event.properties?.amount);
+  }
 }
 
 class _FakeExplorer extends Fake implements IExplorerService {
@@ -962,6 +966,189 @@ void main() {
         await close(tester);
       });
     }
+
+    /// Reviews [amount] of [token] and taps Send.
+    Future<void> send(
+      WidgetTester tester, {
+      required TokenBalance token,
+      required String amount,
+    }) async {
+      await pumpPage(
+        tester,
+        PreviewSendPage(
+          sendData: SendData(amount: amount, address: _evmRecipient),
+          sendTokenData: token,
+          networkTokenData: eth,
+        ),
+        _evmChainId,
+      );
+      await settle(tester);
+      sendButton(tester).onTap!();
+      await settle(tester);
+    }
+
+    BigInt units(Map<dynamic, dynamic> transaction, {required bool isToken}) {
+      if (!isToken) return BigInt.parse(transaction['value'] as String);
+      final data = transaction['data'] as String;
+      expect(data, hasLength(2 + 8 + 64 + 64));
+      return BigInt.parse(data.substring(2 + 8 + 64), radix: 16);
+    }
+
+    for (final (name, decimals, balance, amount, sent, displayed) in [
+      ('all the decimals', '6', '5', '1.999999', '1999999', '1.999999'),
+      ('no rounding', '6', '5000', '4269.11', '4269110000', '4,269.11'),
+      ('the maximum', '6', '5', '5', '5000000', '5'),
+      ('the maximum, as 5.000000', '6', '5.000000', '5', '5000000', '5'),
+      ('almost the maximum', '6', '2', '1.999999', '1999999', '1.999999'),
+      (
+        '18 decimals',
+        '18',
+        '5000',
+        '1234.123456789012345678',
+        '1234123456789012345678',
+        '1,234.123456789012345678',
+      ),
+      (
+        'the maximum with 18 decimals',
+        '18',
+        '1234.123456789012345678',
+        '1234.123456789012345678',
+        '1234123456789012345678',
+        '1,234.123456789012345678',
+      ),
+      ('no decimals', '0', '10', '7', '7', '7'),
+    ]) {
+      testWidgets('sends exactly the amount of a token: $name', (tester) async {
+        await send(
+          tester,
+          token: _token(
+            'TKN',
+            chainId: _evmChainId,
+            address: '$_evmChainId:$_evmRecipient',
+            decimals: decimals,
+            numeric: balance,
+          ),
+          amount: amount,
+        );
+        final transaction = modal.requests.single.params.single as Map;
+        expect(units(transaction, isToken: true), BigInt.parse(sent));
+        expect(units(blockchain.estimated!, isToken: true), BigInt.parse(sent));
+        expect(find.text('$displayed TKN '), findsOneWidget);
+        await close(tester);
+      });
+    }
+
+    for (final (name, amount, sent, displayed) in [
+      (
+        '18 decimals',
+        '1.123456789012345678',
+        '1123456789012345678',
+        '1.123456789012345678',
+      ),
+      ('one wei', '0.000000000000000001', '1', '0.000000000000000001'),
+      // One wei less than the balance isn't the maximum
+      (
+        'almost the maximum',
+        '2.123456789012345677',
+        '2123456789012345677',
+        '2.123456789012345677',
+      ),
+      // 21000 gas at 1 gwei and its margin of 10% are subtracted
+      (
+        'the maximum',
+        '2.123456789012345678',
+        '2123433689012345678',
+        '2.123433689012345678',
+      ),
+    ]) {
+      testWidgets('sends exactly the native amount: $name', (tester) async {
+        await send(
+          tester,
+          token: _token(
+            'ETH',
+            chainId: _evmChainId,
+            decimals: '18',
+            numeric: '2.123456789012345678',
+          ),
+          amount: amount,
+        );
+        final transaction = modal.requests.single.params.single as Map;
+        expect(units(transaction, isToken: false), BigInt.parse(sent));
+        // The gas is estimated with the amount entered
+        final entered = BigInt.parse(amount.replaceFirst('.', ''));
+        expect(units(blockchain.estimated!, isToken: false), entered);
+        expect(find.text('$displayed ETH '), findsOneWidget);
+        await close(tester);
+      });
+    }
+
+    testWidgets('the maximum can not be sent when the gas costs more', (
+      tester,
+    ) async {
+      await pumpPage(
+        tester,
+        PreviewSendPage(
+          sendData: SendData(amount: '0.00001', address: _evmRecipient),
+          sendTokenData: _token(
+            'ETH',
+            chainId: _evmChainId,
+            decimals: '18',
+            numeric: '0.00001',
+          ),
+          networkTokenData: eth,
+        ),
+        _evmChainId,
+      );
+      await settle(tester);
+      expect(canSend(tester), isFalse);
+      expect(toasts.texts(ToastType.error), ['Insufficient funds']);
+      expect(find.text('0 ETH '), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('more decimals than the token has can not be sent', (
+      tester,
+    ) async {
+      await pumpPage(
+        tester,
+        PreviewSendPage(
+          sendData: SendData(amount: '1.2345678', address: _evmRecipient),
+          sendTokenData: _token(
+            'USDC',
+            chainId: _evmChainId,
+            address: '$_evmChainId:$_evmRecipient',
+          ),
+          networkTokenData: eth,
+        ),
+        _evmChainId,
+      );
+      await settle(tester);
+      expect(canSend(tester), isFalse);
+      expect(toasts.texts(ToastType.error), [
+        'Invalid amount: this token has 6 decimals',
+      ]);
+      expect(find.text('1.2345678 USDC '), findsOneWidget);
+      expect(blockchain.estimates, 0);
+      await close(tester);
+    });
+
+    testWidgets('the amount is reported in analytics', (tester) async {
+      await send(
+        tester,
+        token: _token(
+          'USDC',
+          chainId: _evmChainId,
+          address: '$_evmChainId:$_evmRecipient',
+          numeric: '5000',
+        ),
+        amount: '4269.11',
+      );
+      modal.answer.complete('0xhash');
+      await settle(tester);
+      expect(analytics.events, ['SEND_INITIATED', 'SEND_SUCCESS']);
+      expect(analytics.amounts, ['4269.11', '4269.11']);
+      await close(tester);
+    });
 
     testWidgets('an amount with many decimals fits', (tester) async {
       tester.view

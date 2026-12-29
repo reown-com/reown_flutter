@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -10,6 +9,7 @@ import 'dart:ui' as ui;
 
 import 'package:reown_appkit/modal/models/send_data.dart';
 import 'package:reown_appkit/modal/pages/preview_send/send_response.dart';
+import 'package:reown_appkit/modal/pages/preview_send/solana_send_builder.dart';
 import 'package:reown_appkit/modal/pages/preview_send/widgets.dart';
 import 'package:reown_appkit/modal/services/analytics_service/i_analytics_service.dart';
 import 'package:reown_appkit/modal/services/analytics_service/models/analytics_event.dart';
@@ -71,7 +71,8 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   bool _isSendEnabled = false;
   bool _isSending = false;
 
-  double _gasValue = 0.0;
+  /// Estimated cost of the gas, in base units of the native token.
+  BigInt _gasCost = BigInt.zero;
   Timer? _gasEstimationTimer;
 
   void _logger(String m) => _appKitModal.appKit!.core.logger.d(m);
@@ -91,7 +92,6 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       _appKitModal = ModalProvider.of(context).instance;
-      await _constructTransaction();
       await _estimateNetworkCost();
     });
   }
@@ -110,106 +110,75 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
     return int.parse(decimals);
   }
 
-  BigInt _valueToBigInt(double value) {
-    final decimals = _getDecimals(nativeToken: false);
-    final factor = BigInt.from(pow(10, decimals));
-    return BigInt.from(value * factor.toDouble());
+  /// The amount entered, in base units of the token.
+  BigInt get _originalAmount => SolanaSendBuilder.parseUnits(
+    _originalSendValue,
+    _getDecimals(nativeToken: false),
+  );
+
+  /// The amount of the transaction, in base units of the token. The gas is
+  /// subtracted from it when it's the maximum of the native token.
+  BigInt get _amount {
+    if (!_isMaxSend) return _originalAmount;
+    final amount = _originalAmount - _gasCost;
+    return amount.isNegative ? BigInt.zero : amount;
   }
 
-  /// The amount of the transaction, which pays the gas when it's the maximum.
-  String get _displayAmount {
-    final amount =
-        _originalSendValue.toDouble() - (_isMaxSend ? _gasValue : 0.0);
-    return DisplayAmount.exact(
-      max(0.0, amount).toString(),
-      decimals: _getDecimals(nativeToken: false),
-    );
-  }
+  double get _gasValue =>
+      _gasCost / BigInt.from(10).pow(_getDecimals(nativeToken: true));
 
-  Future<void> _constructTransaction() async {
-    final actualValueToSend =
-        _originalSendValue.toDouble() - (_isMaxSend ? _gasValue : 0.0);
+  /// Creates a transaction that sends [amount] base units of the token.
+  Transaction _buildTransaction(BigInt amount) {
     if (_isContractCall) {
       final contractAddress = NamespaceUtils.getAccount(
         _sendTokenData.address!,
       );
-      _sendData = _sendData.copyWith(
-        amount: CoreUtils.formatChainBalance(
-          max(0.000000, actualValueToSend),
-          precision: _getDecimals(nativeToken: false),
-        ),
-      );
-      _transaction = Transaction(
+      return Transaction(
         from: EthereumAddress.fromHex(_senderAddress),
         to: EthereumAddress.fromHex(contractAddress),
-        data: hexToBytes(
-          constructCallData(
-            _recipientAddress,
-            _valueToBigInt(actualValueToSend),
-          ),
-        ),
-      );
-    } else {
-      //
-      _sendData = _sendData.copyWith(
-        amount: max(0.000000, actualValueToSend).toString(),
-      );
-      _transaction = Transaction(
-        from: EthereumAddress.fromHex(_senderAddress),
-        to: EthereumAddress.fromHex(_recipientAddress),
-        value: EtherAmount.fromBigInt(
-          EtherUnit.wei,
-          _valueToBigInt(actualValueToSend),
-        ),
-        // data: utf8.encode('0x'),
+        data: hexToBytes(constructCallData(_recipientAddress, amount)),
       );
     }
+    return Transaction(
+      from: EthereumAddress.fromHex(_senderAddress),
+      to: EthereumAddress.fromHex(_recipientAddress),
+      value: EtherAmount.fromBigInt(EtherUnit.wei, amount),
+    );
+  }
+
+  void _constructTransaction() {
+    final amount = _amount;
+    _transaction = _buildTransaction(amount);
+    _sendData = _sendData.copyWith(
+      amount: SolanaSendBuilder.formatUnits(
+        amount,
+        _getDecimals(nativeToken: false),
+      ),
+    );
     _logger('[$runtimeType] transaction ${jsonEncode(_transaction?.toJson())}');
   }
 
   Future<void> _estimateNetworkCost() async {
     try {
+      if (_transaction == null) _constructTransaction();
       final chainId = _sendTokenData.chainId!;
       final gasPrices = await _blockchainService.gasPrice(caip2Chain: chainId);
       final standardGasPrice = gasPrices.standard ?? BigInt.zero;
       //
       final estimatedGas = await _blockchainService.estimateGas(
-        transaction: _isContractCall
-            ? _transaction!
-                  .copyWith(
-                    data: hexToBytes(
-                      constructCallData(
-                        _recipientAddress,
-                        _valueToBigInt(_originalSendValue.toDouble()),
-                      ),
-                    ),
-                  )
-                  .toJson()
-            : _transaction!
-                  .copyWith(
-                    from: EthereumAddress.fromHex(_senderAddress),
-                    value: EtherAmount.fromBigInt(
-                      EtherUnit.wei,
-                      _valueToBigInt(_originalSendValue.toDouble()),
-                    ),
-                  )
-                  .toJson(),
+        transaction: _buildTransaction(_originalAmount).toJson(),
         caip2Chain: chainId,
       );
       // Don't change the transaction while a request is pending
       if (!mounted || _isSending) return;
       //
-      final decimals = BigInt.from(10).pow(_getDecimals(nativeToken: true));
-      _gasValue = (standardGasPrice * estimatedGas) / decimals;
-      // Add a little buffer of 5% more since this is just an estimation
-      _gasValue = CoreUtils.formatChainBalance(
-        _gasValue * 1.1,
-        precision: _getDecimals(nativeToken: true),
-      ).toDouble();
+      // Add a buffer of 10% since this is just an estimation
+      _gasCost =
+          standardGasPrice * estimatedGas * BigInt.from(11) ~/ BigInt.from(10);
 
-      await _constructTransaction();
+      _constructTransaction();
 
-      setState(() => _isSendEnabled = _sendData.amount!.toDouble() > 0.0);
+      setState(() => _isSendEnabled = _amount > BigInt.zero);
 
       if (_isSendEnabled) {
         _gasEstimationTimer ??= Timer.periodic(
@@ -355,7 +324,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
             SendRow(
               sendTokenData: _sendTokenData,
               sendData: _sendData,
-              displayAmount: _displayAmount,
+              displayAmount: DisplayAmount.exact(_sendData.amount),
             ),
             const SizedBox.square(dimension: kPadding6),
             Padding(
