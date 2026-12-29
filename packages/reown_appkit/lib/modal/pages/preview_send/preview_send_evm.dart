@@ -75,8 +75,8 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   BigInt _gasCost = BigInt.zero;
   Timer? _gasEstimationTimer;
 
-  /// Why the funds aren't enough for this send, if they aren't.
-  String? _fundsError;
+  /// Why the last estimation failed, if it did.
+  String? _errorMessage;
 
   void _logger(String m) => _appKitModal.appKit!.core.logger.d(m);
   //
@@ -109,8 +109,15 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
       final decimals = _networkTokenData?.quantity?.decimals ?? '18';
       return int.parse(decimals);
     }
-    final decimals = _sendTokenData.quantity?.decimals ?? '18';
-    return int.parse(decimals);
+    final decimals = _sendTokenData.quantity?.decimals;
+    if (decimals == null && _isContractCall) {
+      // With other decimals it would be another amount
+      throw const SolanaSendException(
+        'This token can\'t be sent: its decimals are missing',
+        canRetry: false,
+      );
+    }
+    return int.parse(decimals ?? '18');
   }
 
   /// The amount entered, in base units of the token.
@@ -130,28 +137,27 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   double get _gasValue =>
       _gasCost / BigInt.from(10).pow(_getDecimals(nativeToken: true));
 
-  /// Checks that the native token pays for [gasCost], and for the amount too
-  /// when it's the token being sent. An unknown balance isn't an error.
-  String? _checkFunds(BigInt gasCost) {
-    if (_amount == BigInt.zero) return 'Insufficient funds';
+  /// The token that pays the gas.
+  TokenBalance get _nativeTokenData =>
+      _networkTokenData ??
+      (_isContractCall
+          ? TokenBalance(symbol: _appKitModal.selectedChain?.currency)
+          : _sendTokenData);
 
-    final nativeToken = _isContractCall ? _networkTokenData : _sendTokenData;
-    final BigInt balance;
+  /// The current balance of the native token in base units, or `null` if it
+  /// can't be read. The one in the list of tokens may be outdated.
+  Future<BigInt?> _getNativeBalance() async {
     try {
-      balance = SolanaSendBuilder.parseUnits(
-        nativeToken?.quantity?.numeric ?? '',
-        int.parse(nativeToken?.quantity?.decimals ?? '18'),
+      final response = await _blockchainService.rawCall(
+        chainId: _sendTokenData.chainId!,
+        method: 'eth_getBalance',
+        params: [_senderAddress, 'latest'],
       );
-    } on Exception {
+      return hexToInt(response.result as String);
+    } catch (e) {
+      _logger('[$runtimeType] the native balance can\'t be read: $e');
       return null;
     }
-    final nativeAmount = _isContractCall ? BigInt.zero : _amount;
-    if (nativeAmount > balance) return 'Insufficient funds';
-    if (nativeAmount + gasCost > balance) {
-      final symbol = nativeToken?.symbol ?? 'funds';
-      return 'Not enough $symbol to pay the network cost';
-    }
-    return null;
   }
 
   /// Creates a transaction that sends [amount] base units of the token.
@@ -189,8 +195,17 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
     try {
       if (_transaction == null) _constructTransaction();
       final chainId = _sendTokenData.chainId!;
+      final balanceRequest = _getNativeBalance();
       final gasPrices = await _blockchainService.gasPrice(caip2Chain: chainId);
-      final standardGasPrice = gasPrices.standard ?? BigInt.zero;
+      final gasPrice = gasPrices.standard;
+      if (gasPrice == null) {
+        throw const SolanaSendException('Couldn\'t get the network cost');
+      }
+      final balance = await balanceRequest;
+      // The estimation would fail without saying why
+      if (!_isContractCall && balance != null && _originalAmount > balance) {
+        throw const SolanaSendException('Insufficient funds');
+      }
       //
       final estimatedGas = await _blockchainService.estimateGas(
         transaction: _buildTransaction(_originalAmount).toJson(),
@@ -199,51 +214,67 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
       // Don't change the transaction while a request is pending
       if (!mounted || _isSending) return;
       //
-      final gasCost = standardGasPrice * estimatedGas;
+      final gasCost = gasPrice * estimatedGas;
       // Add a buffer of 10% since this is just an estimation
       _gasCost = gasCost * BigInt.from(11) ~/ BigInt.from(10);
 
       _constructTransaction();
 
-      // Without the buffer, which could block a send that is possible
-      final fundsError = _checkFunds(gasCost);
-      if (fundsError != null && fundsError != _fundsError) {
-        _toastService.show(
-          ToastMessage(type: ToastType.error, text: fundsError),
-        );
+      if (_amount == BigInt.zero) {
+        throw const SolanaSendException('Insufficient funds');
       }
-      setState(() {
-        _fundsError = fundsError;
-        _isSendEnabled = fundsError == null;
-      });
+      // Without the buffer, which could block a send that is possible
+      final nativeCost = _isContractCall ? gasCost : _amount + gasCost;
+      if (balance != null && nativeCost > balance) {
+        final symbol = _nativeTokenData.symbol ?? 'funds';
+        throw SolanaSendException('Not enough $symbol to pay the network cost');
+      }
 
-      // The gas may cost less later
-      _gasEstimationTimer ??= Timer.periodic(
-        Duration(seconds: 10),
-        _reEstimateGas,
-      );
-    } on ArgumentError catch (e) {
+      setState(() {
+        _errorMessage = null;
+        _isSendEnabled = true;
+      });
+      _startEstimationTimer();
+    } catch (e) {
       if (!mounted || _isSending) return;
-      _toastService.show(
-        ToastMessage(
-          type: ToastType.error,
-          text: 'Invald ${e.name ?? 'argument'}',
-        ),
-      );
-    } on Exception catch (e) {
-      if (!mounted || _isSending) return;
-      _toastService.show(
-        ToastMessage(type: ToastType.error, text: e.toString()),
-      );
-    } on JsonRpcError catch (e) {
-      if (!mounted || _isSending) return;
-      _toastService.show(
-        ToastMessage(
-          type: ToastType.error,
-          text: e.message ?? 'Some error happened',
-        ),
-      );
+      _onEstimationError(e);
     }
+  }
+
+  /// Why it can't be sent, or a reminder to check the transaction.
+  String get _reviewMessage =>
+      (_isSendEnabled ? null : _errorMessage) ?? 'Review transaction carefully';
+
+  void _startEstimationTimer() {
+    _gasEstimationTimer ??= Timer.periodic(
+      const Duration(seconds: 10),
+      _reEstimateGas,
+    );
+  }
+
+  void _onEstimationError(Object error) {
+    final message = switch (error) {
+      ArgumentError(:final name) => 'Invalid ${name ?? 'argument'}',
+      JsonRpcError(:final message) => message ?? 'Some error happened',
+      Exception() => error.toString(),
+      _ => 'Couldn\'t estimate the network cost',
+    };
+    if (message != _errorMessage) {
+      _toastService.show(ToastMessage(type: ToastType.error, text: message));
+    }
+    setState(() {
+      _errorMessage = message;
+      // After any other error the last transaction is still valid
+      if (error is SolanaSendException ||
+          message.toLowerCase().contains('insufficient funds')) {
+        _isSendEnabled = false;
+      }
+    });
+    // Trying again doesn't fix a wrong amount or address
+    final canRetry =
+        error is! ArgumentError &&
+        (error is! SolanaSendException || error.canRetry);
+    if (canRetry) _startEstimationTimer();
   }
 
   Future<void> _sendTransaction() async {
@@ -376,7 +407,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
             const SizedBox.square(dimension: kPadding16),
             if (_transaction != null)
               DetailsRow(
-                nativeTokenData: _networkTokenData ?? _sendTokenData,
+                nativeTokenData: _nativeTokenData,
                 sendData: _sendData,
                 requiredGasInTokens: _gasValue,
               ),
@@ -398,7 +429,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
                       alignment: ui.PlaceholderAlignment.middle,
                     ),
                     TextSpan(
-                      text: ' ${_fundsError ?? 'Review transaction carefully'}',
+                      text: ' $_reviewMessage',
                       style: themeData.textStyles.small400.copyWith(
                         color: themeColors.foreground200,
                       ),

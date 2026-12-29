@@ -9,6 +9,7 @@ import 'package:logger/logger.dart';
 import 'package:reown_appkit/modal/constants/key_constants.dart';
 import 'package:reown_appkit/modal/models/send_data.dart';
 import 'package:reown_appkit/modal/pages/preview_send/preview_send_page.dart';
+import 'package:reown_appkit/modal/pages/preview_send/solana_send_builder.dart';
 import 'package:reown_appkit/modal/pages/select_token_page.dart';
 import 'package:reown_appkit/modal/pages/send_page.dart';
 import 'package:reown_appkit/modal/pages/wallet_features_page.dart';
@@ -192,8 +193,14 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
   /// The last transaction estimated.
   Map<String, dynamic>? estimated;
   BigInt gas = BigInt.from(21000);
-  BigInt price = BigInt.from(1000000000);
+  BigInt? price = BigInt.from(1000000000);
   Completer<void>? estimateBlocker;
+
+  /// The balance of the account in the network, or `null` if it can't be read.
+  BigInt? nativeBalance = BigInt.from(10).pow(22);
+
+  /// Thrown by the estimations.
+  Object? estimateError;
 
   @override
   List<TokenBalance>? tokensList;
@@ -213,7 +220,26 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
     estimates++;
     estimated = transaction;
     await estimateBlocker?.future;
+    if (estimateError case final error?) throw error;
+    // As a node does, with the error of the service
+    final value = BigInt.parse(transaction['value'] as String? ?? '0');
+    if (nativeBalance case final balance? when value > balance) {
+      throw const JsonRpcError(code: 0, message: 'Failed to estimate gas');
+    }
     return gas;
+  }
+
+  @override
+  Future<JsonRpcResponse> rawCall({
+    required String chainId,
+    required String method,
+    required List<dynamic> params,
+  }) async {
+    expect((chainId, method), (_evmChainId, 'eth_getBalance'));
+    expect(params, [_evmSender, 'latest']);
+    final balance = nativeBalance;
+    if (balance == null) throw Exception('No connection');
+    return JsonRpcResponse(id: 1, result: '0x${balance.toRadixString(16)}');
   }
 }
 
@@ -1103,8 +1129,8 @@ void main() {
     group('the gas', () {
       const noGas = 'Not enough ETH to pay the network cost';
 
-      TokenBalance ethWith(String balance) =>
-          _token('ETH', chainId: _evmChainId, decimals: '18', numeric: balance);
+      BigInt wei(String ether) => SolanaSendBuilder.parseUnits(ether, 18);
+
       final usdc = _token(
         'USDC',
         chainId: _evmChainId,
@@ -1144,7 +1170,14 @@ void main() {
         ('2.1', 'Insufficient funds'),
       ]) {
         testWidgets('is checked when sending $amount of 2 ETH', (tester) async {
-          final token = ethWith('2');
+          blockchain.nativeBalance = wei('2');
+          // The list of tokens has an outdated balance
+          final token = _token(
+            'ETH',
+            chainId: _evmChainId,
+            decimals: '18',
+            numeric: '3',
+          );
           await reviewWith(
             tester,
             token: token,
@@ -1169,12 +1202,8 @@ void main() {
         ('0', false),
       ]) {
         testWidgets('of a token is checked with $balance ETH', (tester) async {
-          await reviewWith(
-            tester,
-            token: usdc,
-            networkToken: ethWith(balance),
-            amount: '5',
-          );
+          blockchain.nativeBalance = wei(balance);
+          await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
           if (isEnough) {
             expect(canSend(tester), isTrue);
             expect(toasts.shown, isEmpty);
@@ -1186,7 +1215,8 @@ void main() {
       }
 
       testWidgets('is not checked with an unknown balance', (tester) async {
-        await reviewWith(tester, token: usdc, networkToken: null, amount: '5');
+        blockchain.nativeBalance = null;
+        await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
         expect(canSend(tester), isTrue);
         expect(toasts.shown, isEmpty);
         await close(tester);
@@ -1199,12 +1229,8 @@ void main() {
           await settle(tester);
         }
 
-        await reviewWith(
-          tester,
-          token: usdc,
-          networkToken: ethWith('0.00003'),
-          amount: '5',
-        );
+        blockchain.nativeBalance = wei('0.00003');
+        await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
         expect(canSend(tester), isTrue);
 
         await estimateAt(2);
@@ -1218,6 +1244,118 @@ void main() {
         expect(find.textContaining(noGas, findRichText: true), findsNothing);
         await close(tester);
       });
+
+      testWidgets('is checked again when the balance changes', (tester) async {
+        blockchain.nativeBalance = BigInt.zero;
+        await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
+        expectBlocked(tester, noGas);
+
+        blockchain.nativeBalance = wei('1');
+        await tester.pump(const Duration(seconds: 10));
+        await settle(tester);
+        expect(canSend(tester), isTrue);
+        await close(tester);
+      });
+
+      testWidgets('is checked and shown without the native token', (
+        tester,
+      ) async {
+        await reviewWith(tester, token: usdc, networkToken: null, amount: '5');
+        expect(canSend(tester), isTrue);
+        // The currency of the network, not the token being sent
+        expect(find.text('0.0000231 COIN'), findsOneWidget);
+
+        blockchain.nativeBalance = BigInt.zero;
+        await tester.pump(const Duration(seconds: 10));
+        await settle(tester);
+        expectBlocked(tester, 'Not enough COIN to pay the network cost');
+        await close(tester);
+      });
+
+      testWidgets('is not free when its price is unknown', (tester) async {
+        blockchain.price = null;
+        await reviewWith(tester, token: eth, networkToken: eth, amount: '2');
+        expectBlocked(tester, 'Couldn\'t get the network cost');
+        await close(tester);
+      });
+
+      for (final (error, message) in [
+        (Exception('No connection'), 'Exception: No connection'),
+        (
+          const JsonRpcError(code: 0, message: 'Failed to estimate gas'),
+          'Failed to estimate gas',
+        ),
+        // Neither is an exception
+        (
+          const ReownSignError(code: 0, message: 'Error parsing result'),
+          'Couldn\'t estimate the network cost',
+        ),
+        (TypeError(), 'Couldn\'t estimate the network cost'),
+      ]) {
+        testWidgets('is estimated again after ${error.runtimeType}', (
+          tester,
+        ) async {
+          blockchain.estimateError = error;
+          await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
+          expectBlocked(tester, message);
+
+          blockchain.estimateError = null;
+          await tester.pump(const Duration(seconds: 10));
+          await settle(tester);
+          expect(canSend(tester), isTrue);
+          expect(
+            find.textContaining(message, findRichText: true),
+            findsNothing,
+          );
+
+          // The transaction is still valid if a later estimation fails
+          blockchain.estimateError = error;
+          await tester.pump(const Duration(seconds: 10));
+          await settle(tester);
+          expect(canSend(tester), isTrue);
+          await close(tester);
+        });
+      }
+
+      testWidgets('blocks when a later estimation finds no funds', (
+        tester,
+      ) async {
+        blockchain.nativeBalance = null;
+        await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
+        expect(canSend(tester), isTrue);
+
+        const message = 'Insufficient funds for gas';
+        blockchain.estimateError = const JsonRpcError(message: message);
+        for (var i = 0; i < 2; i++) {
+          await tester.pump(const Duration(seconds: 10));
+          await settle(tester);
+          expectBlocked(tester, message);
+        }
+        await close(tester);
+      });
+    });
+
+    testWidgets('a token without decimals can not be sent', (tester) async {
+      await pumpPage(
+        tester,
+        PreviewSendPage(
+          sendData: SendData(amount: '1', address: _evmRecipient),
+          sendTokenData: TokenBalance(
+            symbol: 'USDC',
+            chainId: _evmChainId,
+            address: '$_evmChainId:$_evmRecipient',
+          ),
+          networkTokenData: eth,
+        ),
+        _evmChainId,
+      );
+      await settle(tester);
+      expect(canSend(tester), isFalse);
+      expect(toasts.texts(ToastType.error), [
+        'This token can\'t be sent: its decimals are missing',
+      ]);
+      expect(blockchain.estimates, 0);
+      await close(tester);
     });
 
     testWidgets('more decimals than the token has can not be sent', (
