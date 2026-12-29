@@ -211,6 +211,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
         );
       }
     } on ArgumentError catch (e) {
+      if (!mounted || _isSending) return;
       _toastService.show(
         ToastMessage(
           type: ToastType.error,
@@ -218,10 +219,12 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
         ),
       );
     } on Exception catch (e) {
+      if (!mounted || _isSending) return;
       _toastService.show(
         ToastMessage(type: ToastType.error, text: e.toString()),
       );
     } on JsonRpcError catch (e) {
+      if (!mounted || _isSending) return;
       _toastService.show(
         ToastMessage(
           type: ToastType.error,

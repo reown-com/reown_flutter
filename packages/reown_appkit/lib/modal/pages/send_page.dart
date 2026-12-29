@@ -64,7 +64,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
       _networkToken = cachedTokens.firstWhereOrNull(
         (element) =>
             element.chainId == _selectedToken.chainId &&
-            SolanaSendBuilder.isNativeToken(element.address),
+            SolanaSendBuilder.isNativeToken(element),
       );
     } else {
       _networkToken = TokenBalance.fromJson(_selectedToken.toJson());

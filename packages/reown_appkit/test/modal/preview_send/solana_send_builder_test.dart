@@ -3,9 +3,11 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:reown_appkit/modal/pages/preview_send/solana_send_builder.dart';
+import 'package:reown_appkit/modal/services/blockchain_service/models/token_balance.dart';
 import 'package:reown_appkit/reown_appkit.dart' show base58;
 import 'package:reown_appkit/solana/solana_web3/programs.dart';
-import 'package:reown_appkit/solana/solana_web3/solana_web3.dart';
+import 'package:reown_appkit/solana/solana_web3/solana_web3.dart'
+    hide TokenBalance;
 
 import 'fake_solana_rpc.dart';
 
@@ -95,6 +97,37 @@ void main() {
       expect(SolanaSendBuilder.isMaxAmount('1.999998', '1.999999', 6), isFalse);
       expect(SolanaSendBuilder.isMaxAmount('1', null, 6), isFalse);
     });
+  });
+
+  test('only entries known to be SOL are native', () {
+    bool isNative(String? address, String? symbol, String? decimals) =>
+        SolanaSendBuilder.isNativeToken(
+          TokenBalance(
+            chainId: solanaChainId,
+            address: address,
+            symbol: symbol,
+            quantity: Quantity(decimals: decimals),
+          ),
+        );
+    const native = SolanaSendBuilder.nativeTokenAddress;
+
+    expect(isNative(null, 'SOL', '9'), isTrue);
+    expect(isNative('', 'SOL', '9'), isTrue);
+    expect(isNative(native, 'SOL', '9'), isTrue);
+    expect(isNative('$solanaChainId:$native', 'SOL', '9'), isTrue);
+    expect(isNative(native, null, null), isTrue);
+
+    // Without an address, the symbol and the decimals are needed
+    expect(isNative(null, 'USDC', '6'), isFalse);
+    expect(isNative('', 'USDC', '9'), isFalse);
+    expect(isNative(null, 'SOL', '6'), isFalse);
+    expect(isNative(null, 'SOL', null), isFalse);
+    expect(isNative(null, null, '9'), isFalse);
+
+    // Contradictory data
+    expect(isNative(native, 'USDC', '6'), isFalse);
+    expect(isNative('solana:other:$native', 'SOL', '9'), isFalse);
+    expect(isNative('$solanaChainId:$usdcMint', 'SOL', '9'), isFalse);
   });
 
   group('program helpers', () {
@@ -250,6 +283,15 @@ void main() {
   });
 
   group('token transfer is blocked', () {
+    test('without a token address', () async {
+      final rpc = FakeSolanaRpc.usdc();
+      await expectLater(
+        sendToken(rpc, token: ''),
+        throwsSendError('its address is missing'),
+      );
+      expect(rpc.requests, isEmpty);
+    });
+
     test('if there is not enough SOL for the fee', () async {
       final rpc = FakeSolanaRpc.usdc();
       rpc.accounts[sender] = FakeAccount.wallet(lamports: fakeFee - 1);

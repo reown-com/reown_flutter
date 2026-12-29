@@ -92,7 +92,7 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
     final networkTokenData = widget.networkTokenData;
     _nativeTokenData =
         networkTokenData != null &&
-            SolanaSendBuilder.isNativeToken(networkTokenData.address)
+            SolanaSendBuilder.isNativeToken(networkTokenData)
         ? networkTokenData
         : TokenBalance(symbol: 'SOL');
     //
@@ -117,7 +117,7 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
         chainId: _sendTokenData.chainId!,
         sender: _senderAddress,
         recipient: _recipientAddress,
-        tokenAddress: _sendTokenData.address!,
+        tokenAddress: _sendTokenData.address ?? '',
         amount: _originalSendValue,
         tokenDecimals: int.tryParse(_sendTokenData.quantity?.decimals ?? ''),
       );

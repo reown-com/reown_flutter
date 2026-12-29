@@ -58,10 +58,7 @@ class PreviewSendPage extends StatelessWidget {
     final senderAddress = appKitModal.session!.getAddress(namespace)!;
 
     if (_namespace == NetworkUtils.solana) {
-      final isNative = SolanaSendBuilder.isNativeToken(sendTokenData.address);
-      final decimals = isNative
-          ? SolanaSendBuilder.solDecimals
-          : _getDecimals(nativeToken: false);
+      final isNative = SolanaSendBuilder.isNativeToken(sendTokenData);
       // The amount is passed as entered, since formatting it could round it
       final sendValue = sendData.amount!;
       return PreviewSendSolana(
@@ -69,11 +66,14 @@ class PreviewSendPage extends StatelessWidget {
         sendTokenData: sendTokenData,
         networkTokenData: networkTokenData,
         originalSendValue: sendValue,
-        isMaxSend: SolanaSendBuilder.isMaxAmount(
-          sendValue,
-          sendTokenData.quantity?.numeric,
-          decimals,
-        ),
+        // Only SOL pays the fee out of the amount
+        isMaxSend:
+            isNative &&
+            SolanaSendBuilder.isMaxAmount(
+              sendValue,
+              sendTokenData.quantity?.numeric,
+              SolanaSendBuilder.solDecimals,
+            ),
         isContractCall: !isNative,
         senderAddress: senderAddress,
         recipientAddress: sendData.address!,

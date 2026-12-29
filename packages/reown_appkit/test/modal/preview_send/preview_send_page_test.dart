@@ -210,6 +210,8 @@ TokenBalance _token(
   iconUrl: '',
 );
 
+const _missingAddress = 'This token can\'t be sent: its address is missing';
+
 final _sol = _token('SOL', decimals: '9', numeric: '1.5', price: 200);
 final _usdc = _token('USDC', address: '$solanaChainId:$usdcMint');
 
@@ -461,6 +463,80 @@ void main() {
           expect(readU64(instruction.data, 4), BigInt.from(10000000));
         },
       );
+    }
+
+    for (final (name, token) in [
+      ('USDC with a null address', _token('USDC')),
+      ('USDC with an empty address', _token('USDC', address: '')),
+      ('USDC with 9 decimals', _token('USDC', decimals: '9')),
+      ('SOL with other decimals', _token('SOL', decimals: '6')),
+      (
+        'SOL without decimals',
+        TokenBalance(symbol: 'SOL', chainId: solanaChainId, price: 1),
+      ),
+    ]) {
+      testPage('blocks $name', FakeSolanaRpc.usdc, (tester, rpc) async {
+        await review(tester, token: token, amount: '0.01');
+        await tester.tap(find.byType(PrimaryButton), warnIfMissed: false);
+        await settle(tester);
+        expect(modal.requests, isEmpty);
+        expect(canSend(tester), isFalse);
+        expect(toasts.texts(ToastType.error), [_missingAddress]);
+        expect(
+          find.textContaining(_missingAddress, findRichText: true),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testPage(
+      'fees are not priced with a token without address',
+      () {
+        return FakeSolanaRpc.usdc();
+      },
+      (tester, rpc) async {
+        await review(
+          tester,
+          token: _usdc,
+          amount: '5',
+          networkToken: _token('USDC'),
+        );
+        expect(find.text('0.00000500 SOL'), findsOneWidget);
+      },
+    );
+
+    testPage('the send page finds the SOL entry', FakeSolanaRpc.usdc, (
+      tester,
+      rpc,
+    ) async {
+      blockchain
+        ..tokensList = [_token('USDT'), _token('USDT', address: ''), _sol]
+        ..selectedSendToken = _usdc;
+      await pumpPage(tester, const SendPage(), solanaChainId);
+      await tester.enterText(find.byType(TextFormField).first, '5');
+      await tester.enterText(find.byType(TextFormField).last, recipient);
+      await settle(tester);
+      await tester.tap(find.byType(PrimaryButton));
+      final page = stack.pushed.single as PreviewSendPage;
+      expect(page.networkTokenData?.symbol, 'SOL');
+    });
+
+    for (final amount in ['5.', '.5']) {
+      testPage('the send page does not accept $amount', FakeSolanaRpc.usdc, (
+        tester,
+        rpc,
+      ) async {
+        blockchain
+          ..tokensList = [_sol]
+          ..selectedSendToken = _sol;
+        await pumpPage(tester, const SendPage(), solanaChainId);
+        await tester.enterText(find.byType(TextFormField).first, amount);
+        await tester.enterText(find.byType(TextFormField).last, recipient);
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text(amount), findsOneWidget);
+        expect(find.byType(PrimaryButton), findsNothing);
+      });
     }
 
     testPage('subtracts the fee with max SOL', () => FakeSolanaRpc({}), (
@@ -739,6 +815,40 @@ void main() {
       sendButton(tester).onTap!();
       await settle(tester);
       expect(modal.requests[1].params, modal.requests[0].params);
+      await close(tester);
+    });
+
+    testWidgets('a failed estimation is ignored during a request', (
+      tester,
+    ) async {
+      await review(tester);
+      final blocker = blockchain.estimateBlocker = Completer();
+      await tester.pump(const Duration(seconds: 10));
+      await settle(tester);
+      sendButton(tester).onTap!();
+      await settle(tester);
+
+      blocker.completeError(
+        const JsonRpcError(code: 1, message: 'Estimation failed'),
+      );
+      await settle(tester);
+      expect(modal.requests, hasLength(1));
+      expect(toasts.shown, isEmpty);
+      expect(canSend(tester), isFalse);
+
+      blockchain.estimateBlocker = null;
+      modal.answer.completeError(
+        const JsonRpcError(code: 5000, message: 'User rejected'),
+      );
+      await settle(tester);
+      expect(toasts.texts(ToastType.error), ['User rejected']);
+      expect(canSend(tester), isTrue);
+
+      // Estimations continue
+      final estimates = blockchain.estimates;
+      await tester.pump(const Duration(seconds: 10));
+      await settle(tester);
+      expect(blockchain.estimates, estimates + 1);
       await close(tester);
     });
 

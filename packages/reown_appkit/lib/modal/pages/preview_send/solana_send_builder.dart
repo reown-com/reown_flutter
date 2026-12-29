@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:reown_appkit/modal/services/blockchain_service/models/token_balance.dart';
 import 'package:reown_appkit/reown_appkit.dart' show base58;
 import 'package:reown_appkit/solana/solana_web3/programs.dart';
-import 'package:reown_appkit/solana/solana_web3/solana_web3.dart';
+import 'package:reown_appkit/solana/solana_web3/solana_web3.dart'
+    hide TokenBalance;
 import 'package:reown_appkit/solana/solana_web3/src/programs/token_2022/program.dart';
 
 /// Reason why a send can't be prepared. [message] is meant for the user.
@@ -88,9 +90,25 @@ class SolanaSendBuilder {
   static final BigInt _baseFee = BigInt.from(5000);
   static final BigInt _priorityFeePerUnit = BigInt.from(100);
 
-  /// Whether [address], either plain or CAIP-10, represents SOL.
-  static bool isNativeToken(String? address) =>
-      address == null || address.split(':').last == nativeTokenAddress;
+  /// Whether [token] is known to be SOL.
+  ///
+  /// It has either the native address or no address at all. Since the address
+  /// may also be missing from a token, in that case the symbol and the decimals
+  /// must both be those of SOL. A token that isn't SOL and has no valid address
+  /// can't be sent.
+  static bool isNativeToken(TokenBalance token) {
+    final isSolSymbol = token.symbol?.toUpperCase() == 'SOL';
+    final decimals = token.quantity?.decimals;
+    final isSolDecimals = decimals == '$solDecimals';
+
+    final address = token.address?.trim() ?? '';
+    if (address.isEmpty) return isSolSymbol && isSolDecimals;
+
+    return (address == nativeTokenAddress ||
+            address == '${token.chainId}:$nativeTokenAddress') &&
+        (token.symbol == null || isSolSymbol) &&
+        (decimals == null || isSolDecimals);
+  }
 
   /// Converts a decimal [amount] to base units without losing precision.
   static BigInt parseUnits(String amount, int decimals) {
@@ -350,9 +368,15 @@ class SolanaSendBuilder {
   }
 
   static Pubkey _parseMint(String address, String chainId) {
+    if (address.trim().isEmpty) {
+      throw const SolanaSendException(
+        'This token can\'t be sent: its address is missing',
+        canRetry: false,
+      );
+    }
     final parts = address.split(':');
     final isCaip10 = parts.length == 3 && '${parts[0]}:${parts[1]}' == chainId;
-    if (isNativeToken(address) || (parts.length != 1 && !isCaip10)) {
+    if (parts.last == nativeTokenAddress || (parts.length != 1 && !isCaip10)) {
       throw const SolanaSendException('Invalid token address', canRetry: false);
     }
     return _parseAddress(parts.last, 'token address');
