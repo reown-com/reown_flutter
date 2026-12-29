@@ -548,9 +548,21 @@ void main() {
       await tapSend(tester);
       expect(
         readU64(requested().single.data, 4),
-        BigInt.from(1500000000 - 5000 - 150 * 100),
+        BigInt.from(1500000000 - 5000 - 150 * 100 - FakeSolanaRpc.rentFor(0)),
       );
     });
+
+    testPage(
+      'SOL that the network would reject can not be sent',
+      () => FakeSolanaRpc.usdc()..checksBalances = true,
+      (tester, rpc) async {
+        await review(tester, token: _sol, amount: '1.2');
+        expect(canSend(tester), isFalse);
+        expect(toasts.texts(ToastType.error), ['Insufficient funds']);
+        await tapSend(tester);
+        expect(modal.requests, isEmpty);
+      },
+    );
 
     testPage('shows the network cost in SOL', FakeSolanaRpc.usdc, (
       tester,

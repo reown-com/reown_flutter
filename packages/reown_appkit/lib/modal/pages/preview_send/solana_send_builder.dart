@@ -146,8 +146,8 @@ class SolanaSendBuilder {
     }
   }
 
-  /// Prepares a SOL transfer. With [isMaxSend] the estimated network cost is
-  /// subtracted from [amount].
+  /// Prepares a SOL transfer. With [isMaxSend], the estimated network cost and
+  /// the minimum balance of the sender's account are subtracted from [amount].
   Future<SolanaPreparedSend> prepareNative({
     required String sender,
     required String recipient,
@@ -157,6 +157,7 @@ class SolanaSendBuilder {
     final from = _parseAddress(sender, 'sender address');
     final to = _parseAddress(recipient, 'recipient address');
     final lamports = parseUnits(amount, solDecimals);
+    _checkRecipient((await _accounts([to])).single);
 
     final blockhash = await _latestBlockhash();
     Transaction build(BigInt value) => Transaction.v0(
@@ -167,23 +168,67 @@ class SolanaSendBuilder {
       ],
     );
 
-    final status = await _rpc(
+    var status = await _rpc(
       () => _connection.simulateTransaction(build(lamports)),
     );
     final units = BigInt.from(status.unitsConsumed ?? 1);
     final networkCost = _baseFee + units * _priorityFeePerUnit;
 
-    final value = isMaxSend ? lamports - networkCost : lamports;
+    var value = lamports;
+    if (isMaxSend) {
+      // The network rejects a transfer that leaves less than the minimum
+      value -= networkCost + await _minimumBalance();
+    }
     if (value <= BigInt.zero) {
       throw const SolanaSendException('Insufficient funds');
     }
+
+    final transaction = build(value);
+    if (isMaxSend) {
+      // The first simulation was of the whole balance, which can't be sent
+      status = await _rpc(() => _connection.simulateTransaction(transaction));
+    }
+    if (status.err != null) throw await _nativeError(status.err);
+
     return SolanaPreparedSend(
-      transaction: build(value),
+      transaction: transaction,
       amount: value,
       decimals: solDecimals,
       networkCost: networkCost,
     );
   }
+
+  /// The minimum balance of an account without data, in lamports.
+  Future<BigInt> _minimumBalance() async => BigInt.from(
+    await _rpc(() => _connection.getMinimumBalanceForRentExemption(0)),
+  );
+
+  /// The reason of the simulation [error] of a SOL transfer.
+  Future<SolanaSendException> _nativeError(dynamic error) async {
+    if (error case {'InsufficientFundsForRent': {'account_index': int index}}) {
+      final minimum = formatUnits(await _minimumBalance(), solDecimals);
+      return SolanaSendException(
+        index == 0
+            ? 'Your account must keep at least $minimum SOL'
+            : 'The recipient must have at least $minimum SOL after the '
+                  'transfer. Send a larger amount',
+      );
+    }
+    // Error of the system program when the sender doesn't have the amount
+    if (error case {'InstructionError': [_, {'Custom': 1}]}) {
+      return const SolanaSendException('Insufficient funds');
+    }
+    if (error.toString().contains('InsufficientFundsFor')) {
+      return const SolanaSendException(
+        'Not enough SOL to pay the network cost',
+      );
+    }
+    return _rejectedBySimulation;
+  }
+
+  static const _rejectedBySimulation = SolanaSendException(
+    'The network rejected a test of this transfer. Nothing was sent',
+  );
 
   /// Prepares a transfer of an SPL token, creating the recipient's associated
   /// token account when it doesn't exist.
@@ -330,9 +375,7 @@ class SolanaSendBuilder {
           'Not enough SOL to pay the network cost',
         );
       }
-      throw const SolanaSendException(
-        'The network rejected a test of this transfer. Nothing was sent',
-      );
+      throw _rejectedBySimulation;
     }
 
     return SolanaPreparedSend(
@@ -386,7 +429,8 @@ class SolanaSendBuilder {
     if (recipient == null) return;
     if (_isTokenProgram(recipient.owner)) {
       throw const SolanaSendException(
-        'The recipient is a token account. Use the wallet address instead',
+        'The recipient is a token or a token account. '
+        'Use a wallet address instead',
         canRetry: false,
       );
     }

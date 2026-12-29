@@ -598,16 +598,77 @@ void main() {
       expect(prepared.networkCost, BigInt.from(5000 + 150 * 100));
     });
 
-    test('of the whole balance subtracts the network cost', () async {
-      final prepared = await send(solRpc(), '1.5', isMaxSend: true);
+    FakeSolanaRpc balancesRpc({int? recipientLamports}) => FakeSolanaRpc({
+      sender: FakeAccount.wallet(lamports: 1500000000),
+      if (recipientLamports != null)
+        recipient: FakeAccount.wallet(lamports: recipientLamports),
+    })..checksBalances = true;
+
+    test('of the whole balance keeps the network cost and the minimum balance '
+        'of the account', () async {
+      final prepared = await send(balancesRpc(), '1.5', isMaxSend: true);
       expect(
         readU64(decode(prepared).single.data, 4),
-        BigInt.from(1500000000 - 20000),
+        BigInt.from(1500000000 - 20000 - FakeSolanaRpc.rentFor(0)),
       );
+      expect(prepared.networkCost, BigInt.from(20000));
       await expectLater(
-        send(solRpc(), '0.00001', isMaxSend: true),
+        send(balancesRpc(), '0.00001', isMaxSend: true),
         throwsSendError('Insufficient funds'),
       );
+    });
+
+    test('is blocked if the network would reject it', () async {
+      // More than the balance
+      await expectLater(
+        send(balancesRpc(), '3'),
+        throwsSendError('Insufficient funds'),
+      );
+      // Leaves less than the minimum in the sender
+      await expectLater(
+        send(balancesRpc(), '1.4999'),
+        throwsSendError('Your account must keep at least 0.00089088 SOL'),
+      );
+      // Not enough to open the account of the recipient
+      await expectLater(
+        send(balancesRpc(), '0.000001'),
+        throwsSendError('The recipient must have at least 0.00089088 SOL'),
+      );
+      expect(
+        (await send(
+          balancesRpc(recipientLamports: 1000000),
+          '0.000001',
+        )).amount,
+        BigInt.from(1000),
+      );
+      await expectLater(
+        send(solRpc()..simulationError = 'AccountNotFound', '1'),
+        throwsSendError('The network rejected a test of this transfer'),
+      );
+    });
+
+    test('is blocked if the recipient is not a wallet', () async {
+      final rpc = FakeSolanaRpc({
+        usdcMint: fakeMint(),
+        recipientUsdc: fakeTokenAccount(mint: usdcMint, owner: recipient),
+        tokenProgram: FakeAccount(
+          owner: 'BPFLoader2111111111111111111111111111111111',
+          data: Uint8List(0),
+          executable: true,
+        ),
+      });
+      for (final to in [usdcMint, recipientUsdc]) {
+        await expectLater(
+          send(rpc, '0.01', to: to),
+          throwsSendError('The recipient is a token'),
+        );
+      }
+      await expectLater(
+        send(rpc, '0.01', to: tokenProgram),
+        throwsSendError('not a wallet address'),
+      );
+      // Programs like multisig vaults can receive SOL
+      await send(rpc, '0.01', to: offCurveRecipient);
     });
 
     test('is blocked for an incomplete address', () async {

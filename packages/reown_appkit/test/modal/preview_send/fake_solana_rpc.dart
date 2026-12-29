@@ -138,6 +138,9 @@ class FakeSolanaRpc {
   final List<Transaction> simulated = [];
 
   dynamic simulationError;
+
+  /// Whether SOL transfers are simulated with the balances of [accounts].
+  bool checksBalances = false;
   int unitsConsumed = 150;
   int _blockhashes = 0;
 
@@ -203,10 +206,40 @@ class FakeSolanaRpc {
     _ => throw UnimplementedError(method),
   };
 
-  dynamic _simulate(String transaction) {
-    simulated.add(Transaction.fromBase64(transaction));
+  /// The error of a SOL transfer: the network rejects accounts left with some
+  /// SOL but less than the rent exempt minimum.
+  dynamic _balanceError(Transaction transaction) {
+    final amount = readU64(decodeInstructions(transaction).single.data, 4);
+    final [from, to, ...] = transaction.message.accountKeys
+        .map((key) => BigInt.from(accounts[key.toBase58()]?.lamports ?? 0))
+        .toList();
+    final left = from - BigInt.from(fakeFee) - amount;
+    final minimum = BigInt.from(rentFor(0));
+    if (left.isNegative) {
+      return {
+        'InstructionError': [
+          0,
+          {'Custom': 1},
+        ],
+      };
+    }
+    for (final (index, balance) in [left, to + amount].indexed) {
+      if (balance > BigInt.zero && balance < minimum) {
+        return {
+          'InsufficientFundsForRent': {'account_index': index},
+        };
+      }
+    }
+    return null;
+  }
+
+  dynamic _simulate(String encoded) {
+    final transaction = Transaction.fromBase64(encoded);
+    simulated.add(transaction);
     return _withContext({
-      'err': simulationError,
+      'err':
+          simulationError ??
+          (checksBalances ? _balanceError(transaction) : null),
       'logs': <String>[],
       'accounts': null,
       'unitsConsumed': unitsConsumed,
