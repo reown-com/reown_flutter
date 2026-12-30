@@ -9,9 +9,11 @@ import 'package:reown_appkit/modal/services/phantom_service/i_phantom_service.da
 import 'package:reown_appkit/modal/services/phantom_service/models/phantom_data.dart';
 import 'package:reown_appkit/modal/services/phantom_service/models/phantom_events.dart';
 import 'package:reown_appkit/modal/services/phantom_service/phantom_helper.dart';
+import 'package:reown_appkit/modal/services/phantom_service/phantom_transaction_sender.dart';
 import 'package:reown_appkit/modal/services/phantom_service/utils/phantom_utils.dart';
 import 'package:reown_appkit/modal/services/third_party_wallet_service.dart';
 import 'package:reown_appkit/reown_appkit.dart';
+import 'package:reown_appkit/solana/solana_web3/solana_web3.dart' as solana;
 
 class PhantomService implements IPhantomService {
   String _iconImage = '';
@@ -151,6 +153,9 @@ class PhantomService implements IPhantomService {
     required String chainId,
     required SessionRequestParams request,
   }) async {
+    if (request.method == 'solana_signAndSendTransaction') {
+      return _signAndSendTransaction(chainId: chainId, request: request);
+    }
     // await _checkInstalled();
     _core.logger.d(
       '[$runtimeType] ${request.method} ${jsonEncode(request.params)}',
@@ -172,10 +177,6 @@ class PhantomService implements IPhantomService {
           requestUri = _phantomHelper!.buildUriSignAllTransactions(
             transactions: request.params['transactions'],
           );
-        case 'solana_signAndSendTransaction':
-          requestUri = _phantomHelper!.buildSignAndSendTransactionUri(
-            transaction: request.params['transaction'],
-          );
         default:
           throw ThirdPartyWalletException('${request.method} unimplemented');
       }
@@ -190,6 +191,56 @@ class PhantomService implements IPhantomService {
     }
 
     return _requestCompleter.future;
+  }
+
+  /// Phantom removed its `signAndSendTransaction` deeplink, so it signs the
+  /// transaction and this sends it.
+  Future<dynamic> _signAndSendTransaction({
+    required String chainId,
+    required SessionRequestParams request,
+  }) async {
+    final network = ReownAppKitModalNetworks.getNetworkInfo(
+      NetworkUtils.solana,
+      chainId,
+    );
+    if (network == null) {
+      throw ThirdPartyWalletException('$chainId is not a supported network');
+    }
+
+    final response = await this.request(
+      chainId: chainId,
+      request: SessionRequestParams(
+        method: 'solana_signTransaction',
+        params: request.params,
+      ),
+    );
+    if (response is Map && response.containsKey('errorCode')) return response;
+
+    final signed = response is Map ? response['transaction'] : null;
+    if (signed is! String) {
+      throw ThirdPartyWalletException(
+        '${walletMetadata.metadata.name} didn\'t return the transaction',
+      );
+    }
+
+    final rpcUrl = network.extraRpcUrls.firstOrNull ?? network.rpcUrl;
+    final connection = solana.Connection(solana.Cluster(Uri.parse(rpcUrl)));
+    try {
+      final signature = await PhantomTransactionSender(
+        connection,
+        _core,
+      ).send(requested: request.params['transaction'], signed: signed);
+      return {'signature': signature};
+    } catch (e, s) {
+      _core.logger.e(
+        '[$runtimeType] send transaction error',
+        error: e,
+        stackTrace: s,
+      );
+      rethrow;
+    } finally {
+      connection.dispose();
+    }
   }
 
   @override
