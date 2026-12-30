@@ -33,7 +33,7 @@ class CosmosService {
 
   Future<void> cosmosGetAccounts(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] cosmosGetAccounts request: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     final keys = GetIt.I<IKeyService>().getKeysForChain(chainSupported.chainId);
@@ -42,6 +42,7 @@ class CosmosService {
     final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
     if (await MethodsUtils.requestApproval(
       '',
+      requestId: pRequest.id,
       method: pRequest.method,
       chainId: pRequest.chainId,
       address: address,
@@ -62,12 +63,12 @@ class CosmosService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<void> cosmosSignDirect(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] cosmosSignDirect request: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     final keys = GetIt.I<IKeyService>().getKeysForChain(chainSupported.chainId);
@@ -79,6 +80,7 @@ class CosmosService {
     final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
     if (await MethodsUtils.requestApproval(
       message,
+      requestId: pRequest.id,
       method: pRequest.method,
       chainId: pRequest.chainId,
       address: address,
@@ -116,12 +118,12 @@ class CosmosService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<void> cosmosSignAmino(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] cosmosSignAmino request: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     final error = Errors.getSdkError(Errors.UNSUPPORTED_METHODS);
     // TODO method not yest implemented due to lack of documentation
     final response = JsonRpcResponse(
@@ -130,26 +132,6 @@ class CosmosService {
       error: JsonRpcError(code: error.code, message: error.message),
     );
 
-    _handleResponseForTopic(topic, response);
-  }
-
-  void _handleResponseForTopic(String topic, JsonRpcResponse response) async {
-    final session = _walletKit.sessions.get(topic);
-
-    try {
-      await _walletKit.respondSessionRequest(topic: topic, response: response);
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        response.error?.message,
-        response.result != null,
-      );
-    } on ReownSignError catch (error) {
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        error.message,
-      );
-    }
+    MethodsUtils.respond(topic, response);
   }
 }

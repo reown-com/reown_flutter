@@ -18,6 +18,7 @@ class BottomSheetService extends IBottomSheetService {
     Widget? leadingWidget,
     (int, int) stepper = (0, 0),
     bool enableDrag = true,
+    VoidCallback? onCloseRequested,
   }) async {
     // Create the bottom sheet queue item
     final completer = Completer<dynamic>();
@@ -29,6 +30,7 @@ class BottomSheetService extends IBottomSheetService {
       leadingWidget: leadingWidget,
       stepper: stepper,
       enableDrag: enableDrag,
+      onCloseRequested: onCloseRequested,
     );
 
     // If the current sheet it null, set it to the queue item

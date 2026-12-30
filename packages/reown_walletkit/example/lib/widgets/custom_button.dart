@@ -14,6 +14,9 @@ class CustomButton extends StatelessWidget {
   final VoidCallback? onTap;
   final bool expanded;
 
+  /// Replaces the label with a loader and ignores taps.
+  final bool isLoading;
+
   /// Maestro test id (Semantics identifier, which maps to Android
   /// `resource-id` and iOS `accessibilityIdentifier`).
   final String? testId;
@@ -25,6 +28,7 @@ class CustomButton extends StatelessWidget {
     this.type,
     this.style = CustomButtonStyle.filled,
     this.expanded = true,
+    this.isLoading = false,
     this.testId,
   });
 
@@ -60,13 +64,13 @@ class CustomButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDisabled = onTap == null;
+    final isDisabled = onTap == null && !isLoading;
     final opacity = isDisabled ? 0.5 : 1.0;
 
     Widget button = Opacity(
       opacity: opacity,
       child: InkWell(
-        onTap: onTap,
+        onTap: isLoading ? null : onTap,
         borderRadius: AppRadius.borderRadiusMd,
         child: Container(
           decoration: BoxDecoration(
@@ -78,7 +82,24 @@ class CustomButton extends StatelessWidget {
           ),
           padding: EdgeInsets.symmetric(
               horizontal: AppSpacing.s2, vertical: AppSpacing.s3),
-          child: child,
+          child: isLoading
+              ? Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // Keeps the button's size.
+                    Visibility.maintain(visible: false, child: child),
+                    SizedBox.square(
+                      dimension: 16.0,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.0,
+                        color: style == CustomButtonStyle.outlined
+                            ? context.colors.textPrimary
+                            : context.colors.onAccent,
+                      ),
+                    ),
+                  ],
+                )
+              : child,
         ),
       ),
     );

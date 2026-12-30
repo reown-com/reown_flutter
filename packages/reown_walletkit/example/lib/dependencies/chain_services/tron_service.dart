@@ -38,7 +38,7 @@ class TronService {
 
   Future<void> tronSignMessage(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] tronSignMessage: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -49,6 +49,7 @@ class TronService {
       final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
       if (await MethodsUtils.requestApproval(
         message,
+        requestId: pRequest.id,
         method: pRequest.method,
         chainId: pRequest.chainId,
         address: address,
@@ -74,7 +75,7 @@ class TronService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<String> signMessage(String message) async {
@@ -96,7 +97,7 @@ class TronService {
 
   Future<void> tronSignTransaction(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] tronSignTransaction: ${jsonEncode(parameters)}');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     final params = parameters as Map<String, dynamic>;
@@ -110,6 +111,7 @@ class TronService {
     final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
     if (await MethodsUtils.requestApproval(
       message,
+      requestId: pRequest.id,
       method: pRequest.method,
       chainId: pRequest.chainId,
       address: address,
@@ -151,7 +153,7 @@ class TronService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<Map<String, dynamic>> getAccount({required String address}) async {
@@ -237,26 +239,6 @@ class TronService {
 
   double parsedBalance(int rawBalance) {
     return (rawBalance / 1000000.0);
-  }
-
-  void _handleResponseForTopic(String topic, JsonRpcResponse response) async {
-    final session = _walletKit.sessions.get(topic);
-
-    try {
-      await _walletKit.respondSessionRequest(topic: topic, response: response);
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        response.error?.message,
-        response.result != null,
-      );
-    } on ReownSignError catch (error) {
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        error.message,
-      );
-    }
   }
 
   void _onSessionRequest(SessionRequestEvent? args) async {

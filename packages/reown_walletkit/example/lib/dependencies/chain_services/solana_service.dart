@@ -39,7 +39,7 @@ class SolanaService {
 
   Future<void> solanaSignMessage(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] solanaSignMessage request: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -51,10 +51,12 @@ class SolanaService {
       final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
       if (await MethodsUtils.requestApproval(
         message,
+        requestId: pRequest.id,
         method: pRequest.method,
         chainId: pRequest.chainId,
         address: address,
         transportType: pRequest.transportType.name,
+        verifyContext: pRequest.verifyContext,
         requester: requester,
       )) {
         final signature = await signMessage(message);
@@ -75,7 +77,7 @@ class SolanaService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<String> signMessage(String message) async {
@@ -91,7 +93,7 @@ class SolanaService {
     debugPrint(
       '[SampleWallet] solanaSignTransaction: ${jsonEncode(parameters)}',
     );
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -103,10 +105,12 @@ class SolanaService {
       final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
       if (await MethodsUtils.requestApproval(
         beautifiedTrx,
+        requestId: pRequest.id,
         method: pRequest.method,
         chainId: pRequest.chainId,
         address: address,
         transportType: pRequest.transportType.name,
+        verifyContext: pRequest.verifyContext,
         requester: requester,
       )) {
         // Build a base64-encoded VersionedTransaction for yttrium. Branch 1
@@ -165,7 +169,7 @@ class SolanaService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<void> solanaSignAllTransaction(
@@ -175,7 +179,7 @@ class SolanaService {
     debugPrint(
       '[SampleWallet] solanaSignAllTransaction: ${jsonEncode(parameters)}',
     );
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -187,10 +191,12 @@ class SolanaService {
       final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
       if (await MethodsUtils.requestApproval(
         beautifiedTrx,
+        requestId: pRequest.id,
         method: pRequest.method,
         chainId: pRequest.chainId,
         address: address,
         transportType: pRequest.transportType.name,
+        verifyContext: pRequest.verifyContext,
         requester: requester,
       )) {
         if (params.containsKey('transactions')) {
@@ -220,7 +226,7 @@ class SolanaService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   /// Signs a Pay-flow `solana_signTransaction` action and returns the
@@ -244,26 +250,6 @@ class SolanaService {
   Future<String> _getAddress() async {
     final keys = GetIt.I<IKeyService>().getKeysForChain(chainSupported.chainId);
     return keys[0].address;
-  }
-
-  void _handleResponseForTopic(String topic, JsonRpcResponse response) async {
-    final session = _walletKit.sessions.get(topic);
-
-    try {
-      await _walletKit.respondSessionRequest(topic: topic, response: response);
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        response.error?.message,
-        response.result != null,
-      );
-    } on ReownSignError catch (error) {
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        error.message,
-      );
-    }
   }
 
   Future<dynamic> getBalance({required String address}) async {

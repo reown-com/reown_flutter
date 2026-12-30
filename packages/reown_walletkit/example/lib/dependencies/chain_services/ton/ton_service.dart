@@ -85,12 +85,11 @@ class TonService {
 
   Future<void> tonSignData(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] tonSignData: $parameters');
-    final pendingRequests = _walletKit.pendingRequests.getAll();
-    if (pendingRequests.isEmpty) {
+    if (_walletKit.pendingRequests.getAll().isEmpty) {
       debugPrint('[SampleWallet] tonSignData: No pending requests');
       return;
     }
-    final pRequest = pendingRequests.last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -117,6 +116,7 @@ class TonService {
 
       if (await MethodsUtils.requestApproval(
         text,
+        requestId: pRequest.id,
         method: pRequest.method,
         chainId: pRequest.chainId,
         address: address ?? '',
@@ -149,7 +149,7 @@ class TonService {
       response = response.copyWith(
         error: JsonRpcError(code: error.code, message: e.message),
       );
-      _handleResponseForTopic(topic, response);
+      MethodsUtils.respond(topic, response);
       return;
     } catch (e) {
       debugPrint('[SampleWallet] tonSignData error: $e');
@@ -159,7 +159,7 @@ class TonService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   String getBase64PublicKey() {
@@ -173,12 +173,11 @@ class TonService {
 
   Future<void> tonSendMessage(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] tonSendMessage: ${jsonEncode(parameters)}');
-    final pendingRequests = _walletKit.pendingRequests.getAll();
-    if (pendingRequests.isEmpty) {
+    if (_walletKit.pendingRequests.getAll().isEmpty) {
       debugPrint('[SampleWallet] tonSendMessage: No pending requests');
       return;
     }
-    final pRequest = pendingRequests.last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -205,6 +204,7 @@ class TonService {
       final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
       if (await MethodsUtils.requestApproval(
         messagesText,
+        requestId: pRequest.id,
         method: pRequest.method,
         chainId: pRequest.chainId,
         address: address,
@@ -233,7 +233,7 @@ class TonService {
       response = response.copyWith(
         error: JsonRpcError(code: error.code, message: e.message),
       );
-      _handleResponseForTopic(topic, response);
+      MethodsUtils.respond(topic, response);
       return;
     } catch (e) {
       debugPrint('[SampleWallet] tonSendMessage error: $e');
@@ -243,31 +243,7 @@ class TonService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
-  }
-
-  void _handleResponseForTopic(String topic, JsonRpcResponse response) async {
-    final session = _walletKit.sessions.get(topic);
-    if (session == null) {
-      debugPrint('[$runtimeType] Session not found for topic: $topic');
-      return;
-    }
-
-    try {
-      await _walletKit.respondSessionRequest(topic: topic, response: response);
-      MethodsUtils.handleRedirect(
-        topic,
-        session.peer.metadata.redirect,
-        response.error?.message,
-        response.result != null,
-      );
-    } on ReownSignError catch (error) {
-      MethodsUtils.handleRedirect(
-        topic,
-        session.peer.metadata.redirect,
-        error.message,
-      );
-    }
+    MethodsUtils.respond(topic, response);
   }
 
   // ============ Validation Methods ============

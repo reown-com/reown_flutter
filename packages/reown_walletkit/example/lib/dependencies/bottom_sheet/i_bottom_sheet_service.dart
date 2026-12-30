@@ -19,6 +19,10 @@ class BottomSheetQueueItem {
   /// programmatic swipe (Maestro). Defaults to true to preserve behavior.
   final bool enableDrag;
 
+  /// Called by the sheet's close button instead of popping it. Lets a sheet
+  /// decide when it may close (e.g. a request whose answer is being sent).
+  final VoidCallback? onCloseRequested;
+
   BottomSheetQueueItem({
     required this.widget,
     required this.completer,
@@ -27,6 +31,7 @@ class BottomSheetQueueItem {
     this.leadingWidget,
     this.stepper = (0, 0),
     this.enableDrag = true,
+    this.onCloseRequested,
   });
 }
 
@@ -40,6 +45,7 @@ abstract class IBottomSheetService {
     Widget? leadingWidget,
     (int, int) stepper = (0, 0),
     bool enableDrag = true,
+    VoidCallback? onCloseRequested,
   });
 
   void showNext();

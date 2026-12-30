@@ -190,7 +190,10 @@ class _WCConnectModalState extends State<WCConnectModal> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                VerifySection(verifyContext: widget.verifyContext),
+                VerifySection(
+                  verifyContext: widget.verifyContext,
+                  declaredUrl: metadata.url,
+                ),
                 const SizedBox(height: AppSpacing.s2),
                 // Network section
                 NetworkSection(

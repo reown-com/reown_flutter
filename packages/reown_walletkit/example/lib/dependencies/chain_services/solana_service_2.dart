@@ -40,7 +40,7 @@ class SolanaService2 {
 
   Future<void> solanaSignMessage(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] solanaSignMessage request: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -55,10 +55,12 @@ class SolanaService2 {
       final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
       if (await MethodsUtils.requestApproval(
         decodedMessage,
+        requestId: pRequest.id,
         method: pRequest.method,
         chainId: pRequest.chainId,
         address: keyPair.pubkey.toBase58(),
         transportType: pRequest.transportType.name,
+        verifyContext: pRequest.verifyContext,
         requester: requester,
       )) {
         final signature = await signMessage(message);
@@ -79,9 +81,7 @@ class SolanaService2 {
       );
     }
 
-    await _walletKit.respondSessionRequest(topic: topic, response: response);
-
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<String> signMessage(String message) async {
@@ -95,7 +95,7 @@ class SolanaService2 {
     debugPrint(
       '[SampleWallet] solanaSignTransaction: ${jsonEncode(parameters)}',
     );
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -107,10 +107,12 @@ class SolanaService2 {
       final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
       if (await MethodsUtils.requestApproval(
         beautifiedTrx,
+        requestId: pRequest.id,
         method: pRequest.method,
         chainId: pRequest.chainId,
         address: keyPair.pubkey.toBase58(),
         transportType: pRequest.transportType.name,
+        verifyContext: pRequest.verifyContext,
         requester: requester,
       )) {
         // Sign the transaction.
@@ -164,9 +166,7 @@ class SolanaService2 {
       );
     }
 
-    await _walletKit.respondSessionRequest(topic: topic, response: response);
-
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<void> solanaSignAllTransaction(
@@ -176,7 +176,7 @@ class SolanaService2 {
     debugPrint(
       '[SampleWallet] solanaSignAllTransactions: ${jsonEncode(parameters)}',
     );
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -188,10 +188,12 @@ class SolanaService2 {
       final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
       if (await MethodsUtils.requestApproval(
         beautifiedTrx,
+        requestId: pRequest.id,
         method: pRequest.method,
         chainId: pRequest.chainId,
         address: keyPair.pubkey.toBase58(),
         transportType: pRequest.transportType.name,
+        verifyContext: pRequest.verifyContext,
         requester: requester,
       )) {
         if (params.containsKey('transactions')) {
@@ -229,9 +231,7 @@ class SolanaService2 {
       );
     }
 
-    await _walletKit.respondSessionRequest(topic: topic, response: response);
-
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<solana.Keypair> _getKeyPair() async {
@@ -243,27 +243,6 @@ class SolanaService2 {
       final secKeyBytes = base58.decode(keys[0].privateKey);
       // final bytes = Uint8List.fromList(secKeyBytes.sublist(0, 32));
       return solana.Keypair.fromSeckeySync(secKeyBytes);
-    }
-  }
-
-  void _handleResponseForTopic(String topic, JsonRpcResponse response) async {
-    final session = _walletKit.sessions.get(topic);
-
-    try {
-      debugPrint('[SampleWallet] response: ${jsonEncode(response.result)}');
-      await _walletKit.respondSessionRequest(topic: topic, response: response);
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        response.error?.message,
-        response.result != null,
-      );
-    } on ReownSignError catch (error) {
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        error.message,
-      );
     }
   }
 

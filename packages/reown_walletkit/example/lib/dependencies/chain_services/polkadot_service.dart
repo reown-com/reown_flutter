@@ -64,7 +64,7 @@ class PolkadotService {
 
   Future<void> polkadotSignMessage(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] polkadotSignMessage: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -89,6 +89,7 @@ class PolkadotService {
       final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
       if (await MethodsUtils.requestApproval(
         message,
+        requestId: pRequest.id,
         method: pRequest.method,
         chainId: pRequest.chainId,
         address: dotkeyPair.address,
@@ -114,7 +115,7 @@ class PolkadotService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<String> signMessage(String message) async {
@@ -144,7 +145,7 @@ class PolkadotService {
     debugPrint(
       '[SampleWallet] polkadotSignTransaction: ${jsonEncode(parameters)}',
     );
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     late final List<ChainKey> keys;
@@ -172,6 +173,7 @@ class PolkadotService {
     final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
     if (await MethodsUtils.requestApproval(
       message,
+      requestId: pRequest.id,
       method: pRequest.method,
       chainId: pRequest.chainId,
       address: dotkeyPair.address,
@@ -213,27 +215,7 @@ class PolkadotService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
-  }
-
-  void _handleResponseForTopic(String topic, JsonRpcResponse response) async {
-    final session = _walletKit.sessions.get(topic);
-
-    try {
-      await _walletKit.respondSessionRequest(topic: topic, response: response);
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        response.error?.message,
-        response.result != null,
-      );
-    } on ReownSignError catch (error) {
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        error.message,
-      );
-    }
+    MethodsUtils.respond(topic, response);
   }
 
   void _onSessionRequest(SessionRequestEvent? args) async {
