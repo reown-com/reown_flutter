@@ -207,6 +207,10 @@ class PhantomService implements IPhantomService {
       throw ThirdPartyWalletException('$chainId is not a supported network');
     }
 
+    // Before opening the wallet, for the user not to sign it in vain
+    final requested = PhantomTransactionSender.parse(
+      request.params['transaction'],
+    );
     final response = await this.request(
       chainId: chainId,
       request: SessionRequestParams(
@@ -229,7 +233,7 @@ class PhantomService implements IPhantomService {
       final signature = await PhantomTransactionSender(
         connection,
         _core,
-      ).send(requested: request.params['transaction'], signed: signed);
+      ).send(requested: requested, signed: signed);
       return {'signature': signature};
     } catch (e, s) {
       _core.logger.e(

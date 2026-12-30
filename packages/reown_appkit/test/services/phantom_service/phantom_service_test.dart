@@ -56,6 +56,25 @@ Uint8List _bytes(solana.Transaction transaction) => transaction
     )
     .asUint8List();
 
+/// A v0 transaction whose only instruction uses the accounts [a] and [b] of a
+/// lookup table. Written by hand, not to depend on the serializer.
+Uint8List _withLookupTable({int a = 4, int b = 5, int fees = 0}) {
+  final budget = ComputeBudgetProgram.programId.toBytes();
+  // Static accounts: sender, program and, with fees, the compute budget
+  final statics = fees == 0 ? 2 : 3;
+  return Uint8List.fromList([
+    1, ...Uint8List(64), // Signatures
+    0x80, 1, 0, statics - 1, // Version and header
+    statics, ..._sender.toBytes(), ..._other.toBytes(),
+    if (fees > 0) ...budget,
+    ..._key(9).toBytes(), // Blockhash
+    1 + fees,
+    for (var i = 0; i < fees; i++) ...[2, 0, 1, 9],
+    1, 3, 0, statics, statics + 1, 2, 1, 2, // Program, accounts and data
+    1, ..._key(8).toBytes(), 1, a, 1, b, // Table, writable and readonly
+  ]);
+}
+
 final _signature = Uint8List(64)..fillRange(0, 64, 7);
 
 class _FakeExplorer extends Fake implements IExplorerService {
@@ -76,6 +95,9 @@ class _FakePhantom {
 
   /// What Phantom signs instead of the transaction it got.
   solana.Transaction? replacement;
+
+  /// Like [replacement], already encoded.
+  Uint8List? replacementBytes;
 
   /// Whether the user rejects the requests.
   bool rejects = false;
@@ -130,17 +152,23 @@ class _FakePhantom {
         ),
       ),
     );
-    final signed =
-        replacement ??
-        solana.Transaction.fromBase58(payload['transaction'] as String);
-    signed.signatures[0] = _signature;
-    return _encrypt({'transaction': base58.encode(_bytes(signed))});
+    final replacement = this.replacement;
+    final signed = Uint8List.fromList(
+      replacementBytes ??
+          (replacement != null
+              ? _bytes(replacement)
+              : base58.decode(payload['transaction'] as String)),
+    )..setAll(1, _signature);
+    return _encrypt({'transaction': base58.encode(signed)});
   }
 }
 
 /// A Solana RPC node that accepts transactions and confirms them.
 class _FakeRpc {
   final List<String> requests = [];
+
+  /// Whether the last status was searched in the whole history.
+  bool searchedHistory = false;
 
   /// Transactions received, in base64.
   final List<String> sent = [];
@@ -169,12 +197,14 @@ class _FakeRpc {
         sent.add(body['params'][0] as String);
         if (sendErrors.isNotEmpty) {
           final error = sendErrors.removeAt(0);
+          if (error is Future) await error;
           if (error is! Map) throw error;
           return _response({'id': body['id'], 'error': error});
         }
         result = base58.encode(_signature);
       case 'getSignatureStatuses':
         expectSync(body['params'][0], [base58.encode(_signature)]);
+        searchedHistory = body['params'][1]['searchTransactionHistory'];
         final status = statuses.length > 1
             ? statuses.removeAt(0)
             : statuses.first;
@@ -258,7 +288,7 @@ void main() {
   /// The result of the request, or its error, after [wait].
   Future<Object?> request(
     WidgetTester tester, {
-    solana.Transaction? transaction,
+    Uint8List? transaction,
     String method = 'solana_signAndSendTransaction',
     String chainId = _chainId,
     Duration wait = const Duration(seconds: 10),
@@ -272,7 +302,7 @@ void main() {
               method: method,
               params: {
                 'transaction': base64.encode(
-                  _bytes(transaction ?? _transaction([_transfer()])),
+                  transaction ?? _bytes(_transaction([_transfer()])),
                 ),
               },
             ),
@@ -332,6 +362,53 @@ void main() {
     expect(phantom.methods, isEmpty);
   });
 
+  testService('doesn\'t ask to sign what it can\'t read', (tester) async {
+    final result = await request(tester, transaction: Uint8List(3));
+
+    expect(result, failsWith('Invalid transaction'));
+    expect(phantom.methods, isEmpty);
+  });
+
+  testService('fails if it can\'t read what Phantom signed', (tester) async {
+    phantom.replacementBytes = Uint8List(65)..[0] = 1;
+
+    expect(await request(tester), failsWith('different transaction'));
+    expect(rpc.requests, isEmpty);
+  });
+
+  testService('sends a legacy transaction', (tester) async {
+    final legacy = solana.Transaction.legacy(
+      payer: _sender,
+      recentBlockhash: _key(9).toBase58(),
+      instructions: [_transfer()],
+    );
+
+    expect(await request(tester, transaction: _bytes(legacy)), succeeds);
+  });
+
+  testService('sends a transaction with a lookup table', (tester) async {
+    final signed = _withLookupTable()..setAll(1, _signature);
+
+    expect(await request(tester, transaction: _withLookupTable()), succeeds);
+    expect(rpc.sent, [base64.encode(signed)]);
+  });
+
+  testService('accepts fees with a lookup table', (tester) async {
+    phantom.replacementBytes = _withLookupTable(fees: 2);
+
+    expect(await request(tester, transaction: _withLookupTable()), succeeds);
+  });
+
+  testService('refuses other accounts of the lookup table', (tester) async {
+    phantom.replacementBytes = _withLookupTable(b: 6);
+
+    expect(
+      await request(tester, transaction: _withLookupTable()),
+      failsWith('different transaction'),
+    );
+    expect(rpc.requests, isEmpty);
+  });
+
   group('the signed transaction', () {
     testService('can have fee and safety instructions', (tester) async {
       phantom.replacement = _transaction([
@@ -342,7 +419,8 @@ void main() {
       ]);
 
       expect(await request(tester), succeeds);
-      expect(rpc.sent, [base64.encode(_bytes(phantom.replacement!))]);
+      final sent = phantom.replacement!..signatures[0] = _signature;
+      expect(rpc.sent, [base64.encode(_bytes(sent))]);
     });
 
     final changes = {
@@ -440,11 +518,100 @@ void main() {
       expect(await request(tester), succeeds);
     });
 
+    testService('finds it after an unclear error', (tester) async {
+      rpc.statuses = [null, _FakeRpc._status('confirmed')];
+      rpc.sendErrors.addAll([
+        {'code': -32603, 'message': 'upstream timeout'},
+        {'code': -32002, 'message': 'Blockhash not found'},
+      ]);
+
+      expect(await request(tester), succeeds);
+    });
+
+    testService('doesn\'t say it wasn\'t sent if unclear', (tester) async {
+      rpc.statuses = [null];
+      rpc.sendErrors.addAll(
+        List.filled(100, {'code': -32603, 'message': 'upstream timeout'}),
+      );
+
+      final result = await request(tester, wait: const Duration(minutes: 3));
+      expect(result, failsWith('Check your wallet'));
+    });
+
+    testService('says it wasn\'t sent if nodes never took it', (tester) async {
+      rpc.statuses = [null];
+      rpc.sendErrors.addAll(
+        List.filled(100, {'code': 429, 'message': 'Too many requests'}),
+      );
+
+      final result = await request(tester, wait: const Duration(minutes: 3));
+      expect(result, failsWith('It wasn\'t sent'));
+    });
+
+    testService('retries when a node is behind', (tester) async {
+      rpc.statuses = [null, _FakeRpc._status('confirmed')];
+      rpc.sendErrors.add({'code': -32002, 'message': 'Blockhash not found'});
+
+      expect(await request(tester), succeeds);
+      expect(rpc.sent, hasLength(2));
+    });
+
+    testService('fails soon if it expired before sending', (tester) async {
+      rpc.statuses = [null];
+      rpc.sendErrors.addAll(
+        List.filled(100, {'code': -32002, 'message': 'Blockhash not found'}),
+      );
+
+      expect(await request(tester), failsWith('expired'));
+    });
+
+    testService('ignores an error that isn\'t confirmed', (tester) async {
+      final err = {
+        'InstructionError': [0, 'InvalidArgument'],
+      };
+      rpc.statuses = [
+        _FakeRpc._status('processed', err: err),
+        _FakeRpc._status('confirmed'),
+      ];
+
+      expect(await request(tester), succeeds);
+    });
+
+    testService('reads errors that are a text', (tester) async {
+      rpc.statuses = [_FakeRpc._status('confirmed', err: 'AccountNotFound')];
+
+      expect(await request(tester), failsWith('failed'));
+    });
+
+    testService('doesn\'t wait forever for an answer', (tester) async {
+      rpc.statuses = [null, _FakeRpc._status('confirmed')];
+      rpc.sendErrors.add(Completer<void>().future);
+
+      final result = await request(tester, wait: const Duration(seconds: 20));
+      expect(result, succeeds);
+      expect(rpc.sent, hasLength(2));
+    });
+
+    testService('checks again if offline when time is up', (tester) async {
+      rpc.statuses = [null];
+      final result = request(tester, wait: const Duration(seconds: 100));
+      Timer(const Duration(seconds: 87), () {
+        rpc.statuses = [
+          for (var i = 0; i < 3; i++) Exception('No network'),
+          _FakeRpc._status('finalized'),
+        ];
+      });
+
+      expect(await result, succeeds);
+      expect(rpc.searchedHistory, isTrue);
+    });
+
     testService('says to check when it can\'t be confirmed', (tester) async {
       rpc.statuses = [null];
 
       final result = await request(tester, wait: const Duration(minutes: 3));
       expect(result, failsWith('Check your wallet'));
+      expect((result as ThirdPartyWalletException).error, succeeds);
       expect(rpc.sent, hasLength(1));
     });
   });

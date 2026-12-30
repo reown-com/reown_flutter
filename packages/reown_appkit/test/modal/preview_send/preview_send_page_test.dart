@@ -865,6 +865,35 @@ void main() {
       });
     }
 
+    testPage('shows that it\'s sending', FakeSolanaRpc.usdc, (
+      tester,
+      rpc,
+    ) async {
+      await review(tester, token: _usdc, amount: '5');
+      expect(sendButton(tester).title, 'Send');
+      await tapSend(tester);
+      expect(sendButton(tester).title, 'Sending...');
+
+      modal.answer.complete(null);
+      await settle(tester);
+      expect(sendButton(tester).title, 'Send');
+    });
+
+    testPage(
+      'doesn\'t close other screens if the user left',
+      FakeSolanaRpc.usdc,
+      (tester, rpc) async {
+        await review(tester, token: _usdc, amount: '5');
+        await tapSend(tester);
+        await close(tester);
+
+        modal.answer.complete({'signature': 'signature'});
+        await settle(tester);
+        expect(toasts.texts(ToastType.success), ['Send success']);
+        expect(stack.poppedUntil, isEmpty);
+      },
+    );
+
     testPage('no request is made without a new blockhash', FakeSolanaRpc.usdc, (
       tester,
       rpc,

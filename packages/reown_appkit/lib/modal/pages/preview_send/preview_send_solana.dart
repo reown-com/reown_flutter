@@ -261,8 +261,8 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
     _toastService.show(
       ToastMessage(type: ToastType.success, text: 'Send success'),
     );
-    // The modal may have been closed in the meantime
-    if (_widgetStack.containsKey(KeyConstants.walletFeaturesPage)) {
+    // The modal may have been closed, or the user may be on another screen
+    if (mounted && _widgetStack.containsKey(KeyConstants.walletFeaturesPage)) {
       _widgetStack.popUntil(KeyConstants.walletFeaturesPage);
     }
   }
@@ -355,6 +355,7 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
             SendButtonRow(
               onCancel: () => _widgetStack.pop(),
               onSend: _isSendEnabled ? _sendTransaction : null,
+              isSending: _isSending,
             ),
             const SizedBox.square(dimension: kPadding12),
           ],

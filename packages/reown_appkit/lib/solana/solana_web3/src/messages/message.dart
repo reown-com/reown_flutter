@@ -37,7 +37,7 @@ class Message extends Serializable {
     required this.recentBlockhash,
     required this.instructions,
     required final List<MessageAddressTableLookup>? addressTableLookups,
-  }) : addressTableLookups = const [];
+  }) : addressTableLookups = addressTableLookups ?? const [];
 
   /// The transaction/message version (`null` == legacy).
   final int? version;

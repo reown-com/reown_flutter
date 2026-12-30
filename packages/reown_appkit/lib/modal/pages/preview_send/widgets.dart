@@ -123,9 +123,14 @@ class ReceiveRow extends StatelessWidget {
 }
 
 class SendButtonRow extends StatelessWidget {
-  const SendButtonRow({required this.onCancel, required this.onSend});
+  const SendButtonRow({
+    required this.onCancel,
+    required this.onSend,
+    this.isSending = false,
+  });
   final VoidCallback onCancel;
   final VoidCallback? onSend;
+  final bool isSending;
 
   @override
   Widget build(BuildContext context) {
@@ -139,7 +144,10 @@ class SendButtonRow extends StatelessWidget {
         Expanded(
           child: SizedBox(
             height: kListItemHeight,
-            child: PrimaryButton(title: 'Send', onTap: onSend),
+            child: PrimaryButton(
+              title: isSending ? 'Sending...' : 'Send',
+              onTap: onSend,
+            ),
           ),
         ),
       ],
