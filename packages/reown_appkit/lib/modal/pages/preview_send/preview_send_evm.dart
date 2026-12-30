@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get_it/get_it.dart';
 import 'package:reown_appkit/modal/constants/key_constants.dart';
-import 'dart:ui' as ui;
 
 import 'package:reown_appkit/modal/models/send_data.dart';
 import 'package:reown_appkit/modal/pages/preview_send/send_response.dart';
@@ -436,35 +435,32 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
                     BigInt.from(10).pow(_getDecimals(nativeToken: true)),
               ),
             const SizedBox.square(dimension: kPadding16),
-            Center(
-              child: RichText(
-                textAlign: TextAlign.center,
-                text: TextSpan(
-                  children: [
-                    WidgetSpan(
-                      child: RoundedIcon(
-                        assetPath: 'lib/modal/assets/icons/warning.svg',
-                        assetColor: problem == null
-                            ? themeColors.foreground250
-                            : themeColors.error100,
-                        circleColor: Colors.transparent,
-                        borderColor: Colors.transparent,
-                        padding: 0.0,
-                        size: 14.0,
-                      ),
-                      alignment: ui.PlaceholderAlignment.middle,
-                    ),
-                    TextSpan(
-                      text: ' ${problem ?? 'Review transaction carefully'}',
-                      style: themeData.textStyles.small400.copyWith(
-                        color: problem == null
-                            ? themeColors.foreground200
-                            : themeColors.error100,
-                      ),
-                    ),
-                  ],
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                RoundedIcon(
+                  assetPath: 'lib/modal/assets/icons/warning.svg',
+                  assetColor: problem == null
+                      ? themeColors.foreground250
+                      : themeColors.error100,
+                  circleColor: Colors.transparent,
+                  borderColor: Colors.transparent,
+                  padding: 0.0,
+                  size: 14.0,
                 ),
-              ),
+                const SizedBox.square(dimension: kPadding6),
+                Flexible(
+                  child: Text(
+                    problem ?? 'Review transaction carefully',
+                    textAlign: TextAlign.center,
+                    style: themeData.textStyles.small400.copyWith(
+                      color: problem == null
+                          ? themeColors.foreground200
+                          : themeColors.error100,
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox.square(dimension: kPadding16),
             SendButtonRow(

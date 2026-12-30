@@ -1159,10 +1159,8 @@ void main() {
       }
 
       Color? messageColor(WidgetTester tester, String message) {
-        final text = tester.widget<RichText>(
-          find.textContaining(message, findRichText: true),
-        );
-        return (text.text as TextSpan).children!.last.style?.color;
+        final text = tester.widget<Text>(find.textContaining(message));
+        return text.style?.color;
       }
 
       void expectHighlighted(WidgetTester tester, String message) {
