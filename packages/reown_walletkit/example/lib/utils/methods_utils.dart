@@ -5,6 +5,7 @@ import 'package:reown_walletkit_wallet/dependencies/bottom_sheet/i_bottom_sheet_
 import 'package:reown_walletkit_wallet/dependencies/deep_link_handler.dart';
 import 'package:reown_walletkit_wallet/dependencies/i_walletkit_service.dart';
 import 'package:reown_walletkit_wallet/models/chain_data.dart';
+import 'package:reown_walletkit_wallet/widgets/wc_request_modal/request_sheet_controller.dart';
 import 'package:reown_walletkit_wallet/widgets/wc_request_modal/wc_request_modal.dart';
 import 'package:toastification/toastification.dart';
 
@@ -13,6 +14,7 @@ class MethodsUtils {
 
   static Future<bool> requestApproval(
     String text, {
+    required int requestId,
     String? method,
     String? chainId,
     String? address,
@@ -31,30 +33,97 @@ class MethodsUtils {
             .firstOrNull
         : null;
 
-    final bottomSheetService = GetIt.I<IBottomSheetService>();
-    final WCBottomSheetResult rs = (await bottomSheetService.queueBottomSheet(
-          widget: WCRequestModal(
-            requester: requester,
-            verifyContext: verifyContext,
-            chain: chain,
-            title: title,
-            summaryRows: _summaryRowsForRequest(
-              text: text,
-              method: method,
-              chainId: chainId,
-              chainName: chain?.name,
-              address: address,
-              gasValue: gasValue,
-            ),
-            items: [
-              if (text.isNotEmpty) WCRequestItem(label: itemLabel, value: text),
-            ],
-            approveLabel: approveLabel,
-          ),
-        )) ??
-        WCBottomSheetResult.reject;
+    final approved = await showRequestSheet<bool>(
+      requestId: requestId,
+      builder: (controller) => WCRequestModal(
+        controller: controller,
+        requester: requester,
+        verifyContext: verifyContext,
+        chain: chain,
+        title: title,
+        summaryRows: _summaryRowsForRequest(
+          text: text,
+          method: method,
+          chainId: chainId,
+          chainName: chain?.name,
+          address: address,
+          gasValue: gasValue,
+        ),
+        items: [
+          if (text.isNotEmpty) WCRequestItem(label: itemLabel, value: text),
+        ],
+        approveLabel: approveLabel,
+      ),
+    );
 
-    return rs != WCBottomSheetResult.reject;
+    return approved ?? false;
+  }
+
+  /// The pending request a handler was called for.
+  ///
+  /// Handlers only get the topic and params, and more requests can be stored
+  /// before the handler runs, so the last pending one may be another request.
+  /// The SDK hands over the same params object it stored.
+  static SessionRequest pendingRequest(String topic, dynamic params) {
+    final requests = walletKit.pendingRequests.getAll();
+    return requests.lastWhere(
+      (r) => r.topic == topic && identical(r.params, params),
+      orElse: () => requests.last,
+    );
+  }
+
+  /// Sheets waiting for their answer to be sent, by request id.
+  static final Map<int, RequestSheetController<Object?>> _openSheets = {};
+
+  /// Queues a request sheet and completes with the user's decision (null when
+  /// rejected). The sheet stays open with a loader until [respond] is called
+  /// for the same [requestId].
+  static Future<T?> showRequestSheet<T>({
+    required int requestId,
+    required Widget Function(RequestSheetController<T> controller) builder,
+  }) {
+    final controller = RequestSheetController<T>();
+    _openSheets[requestId] = controller;
+
+    GetIt.I<IBottomSheetService>()
+        .queueBottomSheet(
+      widget: builder(controller),
+      // Dragging the sheet away can't be blocked once the answer is being
+      // sent, so it's off from the start.
+      enableDrag: false,
+      onCloseRequested: controller.reject,
+    )
+        .whenComplete(() {
+      // Also covers a sheet that was removed without a decision.
+      controller.close();
+      if (identical(_openSheets[requestId], controller)) {
+        _openSheets.remove(requestId);
+      }
+    });
+
+    return controller.decision;
+  }
+
+  /// Sends [response], closes the request's sheet (if it has one) and goes
+  /// back to the dapp. Never throws: errors are shown to the user.
+  static Future<void> respond(String topic, JsonRpcResponse response) async {
+    // Read first: the session may be gone by the time the answer is sent.
+    final redirect = walletKit.sessions.get(topic)?.peer.metadata.redirect;
+    String? error = response.error?.message;
+    bool success = response.error == null;
+    try {
+      await walletKit.respondSessionRequest(topic: topic, response: response);
+    } on ReownSignError catch (e) {
+      error = e.message;
+      success = false;
+    } catch (e) {
+      debugPrint('[SampleWallet] respond error: $e');
+      error = e.toString();
+      success = false;
+    } finally {
+      _openSheets[response.id]?.close();
+    }
+    handleRedirect(topic, redirect, error, success);
   }
 
   static String _titleForMethod(String? method, String appName) {

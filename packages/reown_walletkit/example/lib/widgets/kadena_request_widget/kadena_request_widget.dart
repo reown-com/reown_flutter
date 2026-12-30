@@ -9,6 +9,7 @@ import 'package:reown_walletkit_wallet/utils/test_ids.dart';
 import 'package:reown_walletkit_wallet/widgets/custom_button.dart';
 import 'package:reown_walletkit_wallet/widgets/shared/app_icon_widget.dart';
 import 'package:reown_walletkit_wallet/widgets/shared/request_info_row.dart';
+import 'package:reown_walletkit_wallet/widgets/wc_request_modal/request_sheet_controller.dart';
 
 /// Multi-step signing modal for Kadena requests.
 ///
@@ -16,15 +17,18 @@ import 'package:reown_walletkit_wallet/widgets/shared/request_info_row.dart';
 /// (kadena_quicksign_v1) flows. The user approves or rejects each
 /// [PactCommandPayload] one at a time.
 ///
-/// Returns a [List<bool>] where each entry corresponds to the user's
-/// decision for the payload at the same index.
+/// Decides [controller] with a [List<bool>] where each entry corresponds to
+/// the user's decision for the payload at the same index, then stays open
+/// until the controller is closed.
 class KadenaRequestWidget extends StatefulWidget {
   const KadenaRequestWidget({
     super.key,
+    required this.controller,
     this.requester,
     required this.payloads,
   });
 
+  final RequestSheetController<List<bool>> controller;
   final ConnectionMetadata? requester;
   final List<PactCommandPayload> payloads;
 
@@ -47,21 +51,18 @@ class _KadenaRequestWidgetState extends State<KadenaRequestWidget> {
     return 'Sign transaction$suffix';
   }
 
-  void _onApprove() {
-    _responses.add(true);
-    _advance();
-  }
+  void _onApprove() => _respond(true);
 
-  void _onReject() {
-    _responses.add(false);
-    _advance();
-  }
+  void _onReject() => _respond(false);
 
-  void _advance() {
+  void _respond(bool approved) {
+    _responses.add(approved);
     if (_currentIndex < widget.payloads.length - 1) {
       setState(() => _currentIndex++);
+    } else if (approved) {
+      widget.controller.approve(_responses);
     } else {
-      Navigator.of(context).pop(_responses);
+      widget.controller.reject(_responses);
     }
   }
 
@@ -125,38 +126,43 @@ class _KadenaRequestWidgetState extends State<KadenaRequestWidget> {
           ),
         ),
         const SizedBox(height: AppSpacing.s5),
-        Row(
-          children: [
-            CustomButton(
-              testId: TestIds.walletRequestReject,
-              onTap: _onReject,
-              style: CustomButtonStyle.outlined,
-              child: Text(
-                'Reject',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 16.0,
-                  fontWeight: FontWeight.w400,
+        RequestSheetScope(
+          controller: widget.controller,
+          builder: (context, status) => Row(
+            children: [
+              CustomButton(
+                testId: TestIds.walletRequestReject,
+                onTap: status == RequestSheetStatus.idle ? _onReject : null,
+                isLoading: status == RequestSheetStatus.rejecting,
+                style: CustomButtonStyle.outlined,
+                child: Text(
+                  'Reject',
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 16.0,
+                    fontWeight: FontWeight.w400,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
-                textAlign: TextAlign.center,
               ),
-            ),
-            const SizedBox(width: AppSpacing.s3),
-            CustomButton(
-              testId: TestIds.walletRequestApprove,
-              onTap: _onApprove,
-              type: CustomButtonType.normal,
-              child: Text(
-                'Sign',
-                style: TextStyle(
-                  color: colors.onAccent,
-                  fontSize: 16.0,
-                  fontWeight: FontWeight.w400,
+              const SizedBox(width: AppSpacing.s3),
+              CustomButton(
+                testId: TestIds.walletRequestApprove,
+                onTap: status == RequestSheetStatus.idle ? _onApprove : null,
+                isLoading: status == RequestSheetStatus.approving,
+                type: CustomButtonType.normal,
+                child: Text(
+                  'Sign',
+                  style: TextStyle(
+                    color: colors.onAccent,
+                    fontSize: 16.0,
+                    fontWeight: FontWeight.w400,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
-                textAlign: TextAlign.center,
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );

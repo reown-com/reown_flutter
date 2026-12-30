@@ -76,7 +76,7 @@ class SUIService {
 
   Future<void> suiSignPersonalMessage(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] suiSignPersonalMessage: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -87,6 +87,7 @@ class SUIService {
       final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
       if (await MethodsUtils.requestApproval(
         message,
+        requestId: pRequest.id,
         method: pRequest.method,
         chainId: pRequest.chainId,
         address: address,
@@ -110,7 +111,7 @@ class SUIService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<String> signMessage(String message) async {
@@ -127,7 +128,7 @@ class SUIService {
 
   Future<void> suiSignTransaction(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] suiSignTransaction: ${jsonEncode(parameters)}');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     final params = parameters as Map<String, dynamic>;
@@ -141,6 +142,7 @@ class SUIService {
     final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
     if (await MethodsUtils.requestApproval(
       transaction,
+      requestId: pRequest.id,
       method: pRequest.method,
       chainId: pRequest.chainId,
       address: address,
@@ -183,7 +185,7 @@ class SUIService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<void> suiSignAndExecuteTransaction(
@@ -193,7 +195,7 @@ class SUIService {
     debugPrint(
       '[SampleWallet] suiSignAndExecuteTransaction: ${jsonEncode(parameters)}',
     );
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     final params = parameters as Map<String, dynamic>;
@@ -207,6 +209,7 @@ class SUIService {
     final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
     if (await MethodsUtils.requestApproval(
       transaction,
+      requestId: pRequest.id,
       method: pRequest.method,
       chainId: pRequest.chainId,
       address: address,
@@ -246,27 +249,7 @@ class SUIService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
-  }
-
-  void _handleResponseForTopic(String topic, JsonRpcResponse response) async {
-    final session = _walletKit.sessions.get(topic);
-
-    try {
-      await _walletKit.respondSessionRequest(topic: topic, response: response);
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        response.error?.message,
-        response.result != null,
-      );
-    } on ReownSignError catch (error) {
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        error.message,
-      );
-    }
+    MethodsUtils.respond(topic, response);
   }
 
   void _onSessionRequest(SessionRequestEvent? args) async {

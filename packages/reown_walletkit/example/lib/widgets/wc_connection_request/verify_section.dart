@@ -6,9 +6,17 @@ import 'package:reown_walletkit_wallet/theme/app_spacing.dart';
 import 'package:reown_walletkit_wallet/widgets/shared/expandable_section.dart';
 
 class VerifySection extends StatelessWidget {
-  const VerifySection({super.key, required this.verifyContext});
+  const VerifySection({
+    super.key,
+    required this.verifyContext,
+    this.declaredUrl,
+  });
 
   final VerifyContext? verifyContext;
+
+  /// The url the dapp declares in its own metadata. Not attested by anyone:
+  /// only shown when the SDK has no origin, next to the "Unverified" badge.
+  final String? declaredUrl;
 
   static String _cleanUrl(String url) {
     var cleaned = url;
@@ -20,18 +28,30 @@ class VerifySection extends StatelessWidget {
     return cleaned;
   }
 
+  String get _domain {
+    final origin = verifyContext!.origin;
+    if (origin.isNotEmpty) return _cleanUrl(origin);
+    // Never put a self-declared domain next to a "Verified" badge.
+    if (verifyContext!.validation.valid) return '';
+
+    final declared = declaredUrl?.trim() ?? '';
+    // Host only: a path or user info could be made to look like a domain.
+    final uri = Uri.tryParse(declared);
+    if (uri == null || uri.host.isEmpty) return _cleanUrl(declared);
+    return _cleanUrl(uri.hasPort ? '${uri.host}:${uri.port}' : uri.host);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (verifyContext == null) return const SizedBox.shrink();
 
     final colors = context.colors;
     final validation = verifyContext!.validation;
-    final origin = verifyContext!.origin;
 
     return ExpandableSection(
       headerHeight: 68.0,
       headerLeft: Text(
-        _cleanUrl(origin),
+        _domain,
         style: TextStyle(
           color: colors.textTertiary,
           fontSize: 16.0,

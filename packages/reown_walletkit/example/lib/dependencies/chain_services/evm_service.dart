@@ -123,7 +123,7 @@ class EVMService {
 
   Future<void> personalSignHandler(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] personalSign request: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     final address = EthUtils.getAddressFromSessionRequest(pRequest);
     final data = EthUtils.getDataFromSessionRequest(pRequest);
     final message = EthUtils.getUtf8Message(data.toString());
@@ -132,6 +132,7 @@ class EVMService {
     final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
     if (await MethodsUtils.requestApproval(
       message,
+      requestId: pRequest.id,
       method: pRequest.method,
       chainId: pRequest.chainId,
       address: address,
@@ -160,7 +161,7 @@ class EVMService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   String signMessage(String message) {
@@ -172,7 +173,7 @@ class EVMService {
 
   Future<void> ethSignHandler(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] ethSign request: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     final address = EthUtils.getAddressFromSessionRequest(pRequest);
     final data = EthUtils.getDataFromSessionRequest(pRequest);
     final message = EthUtils.getUtf8Message(data.toString());
@@ -181,6 +182,7 @@ class EVMService {
     final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
     if (await MethodsUtils.requestApproval(
       message,
+      requestId: pRequest.id,
       method: pRequest.method,
       chainId: pRequest.chainId,
       address: address,
@@ -212,12 +214,12 @@ class EVMService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<void> ethSignTypedDataHandler(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] ethSignTypedData request: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     final address = EthUtils.getAddressFromSessionRequest(pRequest);
     final data = EthUtils.getDataFromSessionRequest(pRequest);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
@@ -225,6 +227,7 @@ class EVMService {
     final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
     if (await MethodsUtils.requestApproval(
       data,
+      requestId: pRequest.id,
       method: pRequest.method,
       chainId: pRequest.chainId,
       address: address,
@@ -258,7 +261,7 @@ class EVMService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   String _normalizeHexValues(String jsonString) {
@@ -405,7 +408,7 @@ class EVMService {
     dynamic parameters,
   ) async {
     debugPrint('[SampleWallet] ethSignTypedDataV4 request: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     final address = EthUtils.getAddressFromSessionRequest(pRequest);
     final data = EthUtils.getDataFromSessionRequest(pRequest);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
@@ -413,6 +416,7 @@ class EVMService {
     final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
     if (await MethodsUtils.requestApproval(
       data,
+      requestId: pRequest.id,
       method: pRequest.method,
       chainId: pRequest.chainId,
       address: address,
@@ -436,7 +440,7 @@ class EVMService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<void> ethSignTransactionHandler(
@@ -444,7 +448,7 @@ class EVMService {
     dynamic parameters,
   ) async {
     debugPrint('[SampleWallet] ethSignTransaction request: $parameters');
-    final SessionRequest pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
 
     final data = EthUtils.getTransactionFromSessionRequest(pRequest);
     if (data == null) return;
@@ -455,6 +459,7 @@ class EVMService {
     final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
     final transaction = await approveTransaction(
       data,
+      requestId: pRequest.id,
       method: pRequest.method,
       chainId: pRequest.chainId,
       address: address,
@@ -494,7 +499,7 @@ class EVMService {
       response = response.copyWith(error: transaction as JsonRpcError);
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<void> ethSendTransactionHandler(
@@ -502,7 +507,7 @@ class EVMService {
     dynamic parameters,
   ) async {
     debugPrint('[SampleWallet] ethSendTransaction request: $parameters');
-    final SessionRequest pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
 
     final txParams = EthUtils.getTransactionFromSessionRequest(pRequest);
     if (txParams == null) {
@@ -534,6 +539,7 @@ class EVMService {
     var response = JsonRpcResponse(id: requestId, jsonrpc: '2.0');
     final transaction = await approveTransaction(
       txParams,
+      requestId: requestId,
       method: 'eth_sendTransaction',
       chainId: chainId,
       transportType: transportType,
@@ -561,12 +567,12 @@ class EVMService {
       response = response.copyWith(error: transaction as JsonRpcError);
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<void> switchChainHandler(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] switchChain request: $topic $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
     try {
       final params = (parameters as List).first as Map<String, dynamic>;
@@ -591,17 +597,18 @@ class EVMService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<void> addChainHandler(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] addChain request: $topic $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     final requester = _walletKit.sessions.get(pRequest.topic)?.peer;
     if (await MethodsUtils.requestApproval(
       jsonEncode(parameters),
+      requestId: pRequest.id,
       method: pRequest.method,
       chainId: pRequest.chainId,
       transportType: pRequest.transportType.name,
@@ -669,7 +676,7 @@ class EVMService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   // Support methods
@@ -684,6 +691,7 @@ class EVMService {
 
   Future<dynamic> approveTransaction(
     Map<String, dynamic> tJson, {
+    required int requestId,
     String? method,
     String? chainId,
     String? address,
@@ -719,6 +727,7 @@ class EVMService {
 
     if (await MethodsUtils.requestApproval(
       trx,
+      requestId: requestId,
       method: method,
       chainId: chainId,
       address: address,
@@ -805,33 +814,6 @@ class EVMService {
     } catch (e) {
       debugPrint('[SampleWallet] $e');
       return false;
-    }
-  }
-
-  void _handleResponseForTopic(String topic, JsonRpcResponse response) async {
-    if (topic.isEmpty) {
-      return MethodsUtils.handleRedirect(
-        topic,
-        null,
-        response.error?.message,
-        response.error == null,
-      );
-    }
-    final session = _walletKit.sessions.get(topic);
-    try {
-      await _walletKit.respondSessionRequest(topic: topic, response: response);
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        response.error?.message,
-        response.error == null,
-      );
-    } on ReownSignError catch (error) {
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        error.message,
-      );
     }
   }
 

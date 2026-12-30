@@ -108,7 +108,10 @@ class BottomSheetListenerState extends State<BottomSheetListener> {
                         child: WCPSheetIconButton(
                           icon: Icons.close,
                           onPressed: () {
-                            if (Navigator.canPop(context)) {
+                            final onCloseRequested = item.onCloseRequested;
+                            if (onCloseRequested != null) {
+                              onCloseRequested();
+                            } else if (Navigator.canPop(context)) {
                               Navigator.of(context)
                                   .pop(WCBottomSheetResult.close.name);
                             }

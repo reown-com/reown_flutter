@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:reown_walletkit/reown_walletkit.dart';
-import 'package:reown_walletkit_wallet/dependencies/bottom_sheet/i_bottom_sheet_service.dart';
 import 'package:reown_walletkit_wallet/models/chain_metadata.dart';
 import 'package:reown_walletkit_wallet/theme/app_colors.dart';
 import 'package:reown_walletkit_wallet/theme/app_typography.dart';
@@ -12,6 +11,7 @@ import 'package:reown_walletkit_wallet/widgets/shared/app_icon_widget.dart';
 import 'package:reown_walletkit_wallet/widgets/shared/chain_icon_widget.dart';
 import 'package:reown_walletkit_wallet/widgets/shared/request_info_row.dart';
 import 'package:reown_walletkit_wallet/widgets/wc_connection_request/verify_section.dart';
+import 'package:reown_walletkit_wallet/widgets/wc_request_modal/request_sheet_controller.dart';
 
 /// A single labeled content row shown inside [WCRequestModal].
 class WCRequestItem {
@@ -37,9 +37,13 @@ class WCRequestSummaryRow {
 ///   - Read-only network row (when chain is provided)
 ///   - Labeled content rows
 ///   - Cancel + action buttons
+///
+/// Stays open, with a loader on the pressed button, until [controller] is
+/// closed.
 class WCRequestModal extends StatelessWidget {
   const WCRequestModal({
     super.key,
+    required this.controller,
     this.requester,
     this.verifyContext,
     this.chain,
@@ -50,6 +54,7 @@ class WCRequestModal extends StatelessWidget {
     this.rejectLabel = 'Cancel',
   });
 
+  final RequestSheetController<bool> controller;
   final ConnectionMetadata? requester;
   final VerifyContext? verifyContext;
   final ChainMetadata? chain;
@@ -58,18 +63,6 @@ class WCRequestModal extends StatelessWidget {
   final List<WCRequestSummaryRow> summaryRows;
   final String approveLabel;
   final String rejectLabel;
-
-  void _onReject(BuildContext context) {
-    if (Navigator.canPop(context)) {
-      Navigator.of(context).pop(WCBottomSheetResult.reject);
-    }
-  }
-
-  void _onApprove(BuildContext context) {
-    if (Navigator.canPop(context)) {
-      Navigator.of(context).pop(WCBottomSheetResult.one);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +90,10 @@ class WCRequestModal extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                VerifySection(verifyContext: verifyContext),
+                VerifySection(
+                  verifyContext: verifyContext,
+                  declaredUrl: metadata?.url,
+                ),
                 if (verifyContext != null)
                   const SizedBox(height: AppSpacing.s2),
                 ...summaryRows.map(
@@ -125,38 +121,47 @@ class WCRequestModal extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.s5),
         // Action buttons
-        Row(
-          children: [
-            CustomButton(
-              testId: TestIds.walletRequestReject,
-              onTap: () => _onReject(context),
-              style: CustomButtonStyle.outlined,
-              child: Text(
-                rejectLabel,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 16.0,
-                  fontWeight: FontWeight.w400,
+        RequestSheetScope(
+          controller: controller,
+          builder: (context, status) => Row(
+            children: [
+              CustomButton(
+                testId: TestIds.walletRequestReject,
+                onTap: status == RequestSheetStatus.idle
+                    ? controller.reject
+                    : null,
+                isLoading: status == RequestSheetStatus.rejecting,
+                style: CustomButtonStyle.outlined,
+                child: Text(
+                  rejectLabel,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 16.0,
+                    fontWeight: FontWeight.w400,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
-                textAlign: TextAlign.center,
               ),
-            ),
-            const SizedBox(width: AppSpacing.s3),
-            CustomButton(
-              testId: TestIds.walletRequestApprove,
-              onTap: () => _onApprove(context),
-              type: CustomButtonType.normal,
-              child: Text(
-                approveLabel,
-                style: TextStyle(
-                  color: colors.onAccent,
-                  fontSize: 16.0,
-                  fontWeight: FontWeight.w400,
+              const SizedBox(width: AppSpacing.s3),
+              CustomButton(
+                testId: TestIds.walletRequestApprove,
+                onTap: status == RequestSheetStatus.idle
+                    ? () => controller.approve(true)
+                    : null,
+                isLoading: status == RequestSheetStatus.approving,
+                type: CustomButtonType.normal,
+                child: Text(
+                  approveLabel,
+                  style: TextStyle(
+                    color: colors.onAccent,
+                    fontSize: 16.0,
+                    fontWeight: FontWeight.w400,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
-                textAlign: TextAlign.center,
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );

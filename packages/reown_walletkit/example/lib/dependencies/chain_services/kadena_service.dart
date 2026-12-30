@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 import 'package:reown_walletkit/reown_walletkit.dart';
 
-import 'package:reown_walletkit_wallet/dependencies/bottom_sheet/i_bottom_sheet_service.dart';
 import 'package:reown_walletkit_wallet/dependencies/i_walletkit_service.dart';
 import 'package:reown_walletkit_wallet/dependencies/key_service/i_key_service.dart';
 import 'package:reown_walletkit_wallet/models/chain_data.dart';
@@ -15,7 +14,6 @@ import 'package:reown_walletkit_wallet/widgets/kadena_request_widget/kadena_requ
 import 'package:kadena_dart_sdk/kadena_dart_sdk.dart';
 
 class KadenaService {
-  final _bottomSheetService = GetIt.I<IBottomSheetService>();
   late final ReownWalletKit _walletKit;
 
   final ChainMetadata chainSupported;
@@ -63,7 +61,7 @@ class KadenaService {
 
   Future<void> kadenaGetAccountsV1(String topic, dynamic parameters) async {
     debugPrint('[SampleWallet] kadenaGetAccountsV1 request: $parameters');
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -108,14 +106,14 @@ class KadenaService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<void> kadenaSignV1(String topic, dynamic parameters) async {
     debugPrint(
       '[SampleWallet] kadenaSignV1 request: ${jsonEncode(parameters)}',
     );
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -140,8 +138,10 @@ class KadenaService {
 
       final requester = _walletKit.sessions.get(topic)?.peer;
       // Show the sign widget
-      final List<bool>? approved = await _bottomSheetService.queueBottomSheet(
-        widget: KadenaRequestWidget(
+      final List<bool>? approved = await MethodsUtils.showRequestSheet(
+        requestId: pRequest.id,
+        builder: (controller) => KadenaRequestWidget(
+          controller: controller,
           requester: requester,
           payloads: [payload],
         ),
@@ -172,16 +172,14 @@ class KadenaService {
       );
     }
 
-    await _walletKit.respondSessionRequest(topic: topic, response: response);
-
-    _handleResponseForTopic(topic, response);
+    MethodsUtils.respond(topic, response);
   }
 
   Future<void> kadenaQuicksignV1(String topic, dynamic parameters) async {
     debugPrint(
       '[SampleWallet] kadenaQuicksignV1 request: ${jsonEncode(parameters)}',
     );
-    final pRequest = _walletKit.pendingRequests.getAll().last;
+    final pRequest = MethodsUtils.pendingRequest(topic, parameters);
     var response = JsonRpcResponse(id: pRequest.id, jsonrpc: '2.0');
 
     try {
@@ -196,8 +194,10 @@ class KadenaService {
 
       final requester = _walletKit.sessions.get(topic)?.peer;
       // Show the sign widget
-      final List<bool>? approved = await _bottomSheetService.queueBottomSheet(
-        widget: KadenaRequestWidget(
+      final List<bool>? approved = await MethodsUtils.showRequestSheet(
+        requestId: pRequest.id,
+        builder: (controller) => KadenaRequestWidget(
+          controller: controller,
           requester: requester,
           payloads: [
             ...(quicksignRequest.commandSigDatas
@@ -255,27 +255,7 @@ class KadenaService {
       );
     }
 
-    _handleResponseForTopic(topic, response);
-  }
-
-  void _handleResponseForTopic(String topic, JsonRpcResponse response) async {
-    final session = _walletKit.sessions.get(topic);
-
-    try {
-      await _walletKit.respondSessionRequest(topic: topic, response: response);
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        response.error?.message,
-        response.result != null,
-      );
-    } on ReownSignError catch (error) {
-      MethodsUtils.handleRedirect(
-        topic,
-        session!.peer.metadata.redirect,
-        error.message,
-      );
-    }
+    MethodsUtils.respond(topic, response);
   }
 
   void _onSessionRequest(SessionRequestEvent? args) async {
