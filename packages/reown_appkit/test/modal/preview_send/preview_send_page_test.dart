@@ -327,6 +327,17 @@ void main() {
 
   bool canSend(WidgetTester tester) => sendButton(tester).onTap != null;
 
+  Color? messageColor(WidgetTester tester, String message) {
+    final text = tester.widget<Text>(find.textContaining(message));
+    return text.style?.color;
+  }
+
+  void expectHighlighted(WidgetTester tester, String message) {
+    final context = tester.element(find.byType(PrimaryButton));
+    final colors = ReownAppKitModalTheme.colorsOf(context);
+    expect(messageColor(tester, message), colors.error100);
+  }
+
   /// Leaves the page, so that its timer is cancelled.
   Future<void> close(WidgetTester tester) =>
       tester.pumpWidget(const SizedBox());
@@ -537,10 +548,7 @@ void main() {
         expect(modal.requests, isEmpty);
         expect(canSend(tester), isFalse);
         expect(toasts.texts(ToastType.error), [_missingAddress]);
-        expect(
-          find.textContaining(_missingAddress, findRichText: true),
-          findsOneWidget,
-        );
+        expectHighlighted(tester, _missingAddress);
       });
     }
 
@@ -716,10 +724,7 @@ void main() {
         toasts.texts(ToastType.error).single,
         contains('not transferable'),
       );
-      expect(
-        find.textContaining('not transferable', findRichText: true),
-        findsOneWidget,
-      );
+      expectHighlighted(tester, 'not transferable');
       await tapSend(tester);
       expect(modal.requests, isEmpty);
     });
@@ -1156,17 +1161,6 @@ void main() {
           _evmChainId,
         );
         await settle(tester);
-      }
-
-      Color? messageColor(WidgetTester tester, String message) {
-        final text = tester.widget<Text>(find.textContaining(message));
-        return text.style?.color;
-      }
-
-      void expectHighlighted(WidgetTester tester, String message) {
-        final context = tester.element(find.byType(PrimaryButton));
-        final colors = ReownAppKitModalTheme.colorsOf(context);
-        expect(messageColor(tester, message), colors.error100);
       }
 
       void expectBlocked(WidgetTester tester, String error) {

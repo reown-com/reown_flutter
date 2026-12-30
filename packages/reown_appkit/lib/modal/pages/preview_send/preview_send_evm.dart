@@ -18,7 +18,6 @@ import 'package:reown_appkit/modal/services/toast_service/i_toast_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/models/toast_message.dart';
 import 'package:reown_appkit/modal/utils/core_utils.dart';
 import 'package:reown_appkit/modal/utils/display_amount.dart';
-import 'package:reown_appkit/modal/widgets/icons/rounded_icon.dart';
 import 'package:reown_appkit/modal/widgets/widget_stack/i_widget_stack.dart';
 import 'package:reown_appkit/reown_appkit.dart';
 import 'package:reown_appkit/modal/constants/style_constants.dart';
@@ -390,8 +389,6 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   @override
   Widget build(BuildContext context) {
     final themeColors = ReownAppKitModalTheme.colorsOf(context);
-    final themeData = ReownAppKitModalTheme.getDataOf(context);
-    final problem = _problem;
     return ModalNavbar(
       title: 'Review send',
       divider: false,
@@ -435,33 +432,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
                     BigInt.from(10).pow(_getDecimals(nativeToken: true)),
               ),
             const SizedBox.square(dimension: kPadding16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                RoundedIcon(
-                  assetPath: 'lib/modal/assets/icons/warning.svg',
-                  assetColor: problem == null
-                      ? themeColors.foreground250
-                      : themeColors.error100,
-                  circleColor: Colors.transparent,
-                  borderColor: Colors.transparent,
-                  padding: 0.0,
-                  size: 14.0,
-                ),
-                const SizedBox.square(dimension: kPadding6),
-                Flexible(
-                  child: Text(
-                    problem ?? 'Review transaction carefully',
-                    textAlign: TextAlign.center,
-                    style: themeData.textStyles.small400.copyWith(
-                      color: problem == null
-                          ? themeColors.foreground200
-                          : themeColors.error100,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            ReviewMessageRow(problem: _problem),
             const SizedBox.square(dimension: kPadding16),
             SendButtonRow(
               onCancel: () => _widgetStack.pop(),

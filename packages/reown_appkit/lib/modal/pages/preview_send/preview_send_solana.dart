@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get_it/get_it.dart';
-import 'dart:ui' as ui;
 
 import 'package:reown_appkit/modal/constants/key_constants.dart';
 import 'package:reown_appkit/modal/models/send_data.dart';
@@ -18,7 +17,6 @@ import 'package:reown_appkit/modal/services/toast_service/i_toast_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/models/toast_message.dart';
 import 'package:reown_appkit/modal/utils/core_utils.dart';
 import 'package:reown_appkit/modal/utils/display_amount.dart';
-import 'package:reown_appkit/modal/widgets/icons/rounded_icon.dart';
 import 'package:reown_appkit/modal/widgets/widget_stack/i_widget_stack.dart';
 import 'package:reown_appkit/reown_appkit.dart' hide TransactionExtension;
 import 'package:reown_appkit/modal/constants/style_constants.dart';
@@ -266,7 +264,6 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
   @override
   Widget build(BuildContext context) {
     final themeColors = ReownAppKitModalTheme.colorsOf(context);
-    final themeData = ReownAppKitModalTheme.getDataOf(context);
     return ModalNavbar(
       title: 'Review send',
       divider: false,
@@ -310,33 +307,7 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
                 ),
               ),
             const SizedBox.square(dimension: kPadding16),
-            Center(
-              child: RichText(
-                textAlign: TextAlign.center,
-                text: TextSpan(
-                  children: [
-                    WidgetSpan(
-                      child: RoundedIcon(
-                        assetPath: 'lib/modal/assets/icons/warning.svg',
-                        assetColor: themeColors.foreground250,
-                        circleColor: Colors.transparent,
-                        borderColor: Colors.transparent,
-                        padding: 0.0,
-                        size: 14.0,
-                      ),
-                      alignment: ui.PlaceholderAlignment.middle,
-                    ),
-                    TextSpan(
-                      text:
-                          ' ${_errorMessage ?? 'Review transaction carefully'}',
-                      style: themeData.textStyles.small400.copyWith(
-                        color: themeColors.foreground200,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            ReviewMessageRow(problem: _errorMessage),
             const SizedBox.square(dimension: kPadding16),
             SendButtonRow(
               onCancel: () => _widgetStack.pop(),

@@ -7,6 +7,7 @@ import 'package:reown_appkit/modal/utils/render_utils.dart';
 import 'package:reown_appkit/modal/widgets/avatars/account_avatar.dart';
 import 'package:reown_appkit/modal/widgets/buttons/address_button.dart';
 import 'package:reown_appkit/modal/widgets/buttons/network_button.dart';
+import 'package:reown_appkit/modal/widgets/icons/rounded_icon.dart';
 import 'package:reown_appkit/modal/widgets/lists/list_items/account_list_item.dart';
 import 'package:reown_appkit/reown_appkit.dart' hide TransactionExtension;
 import 'package:reown_appkit/modal/constants/style_constants.dart';
@@ -125,6 +126,45 @@ class ReceiveRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Shows the [problem] of the transaction, or a reminder to check it.
+class ReviewMessageRow extends StatelessWidget {
+  const ReviewMessageRow({required this.problem});
+  final String? problem;
+
+  @override
+  Widget build(BuildContext context) {
+    final themeColors = ReownAppKitModalTheme.colorsOf(context);
+    final themeData = ReownAppKitModalTheme.getDataOf(context);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        RoundedIcon(
+          assetPath: 'lib/modal/assets/icons/warning.svg',
+          assetColor: problem == null
+              ? themeColors.foreground250
+              : themeColors.error100,
+          circleColor: Colors.transparent,
+          borderColor: Colors.transparent,
+          padding: 0.0,
+          size: 14.0,
+        ),
+        const SizedBox.square(dimension: kPadding6),
+        Flexible(
+          child: Text(
+            problem ?? 'Review transaction carefully',
+            textAlign: TextAlign.center,
+            style: themeData.textStyles.small400.copyWith(
+              color: problem == null
+                  ? themeColors.foreground200
+                  : themeColors.error100,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
