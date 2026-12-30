@@ -275,37 +275,49 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SendRow(
-              sendTokenData: _sendTokenData,
-              sendData: _sendData,
-              displayAmount: DisplayAmount.exact(_sendData.amount),
-            ),
-            const SizedBox.square(dimension: kPadding6),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: kPadding8),
-              child: SvgPicture.asset(
-                colorFilter: ColorFilter.mode(
-                  themeColors.foreground200,
-                  BlendMode.srcIn,
+            // The message and the buttons are always visible
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SendRow(
+                      sendTokenData: _sendTokenData,
+                      sendData: _sendData,
+                      displayAmount: DisplayAmount.exact(_sendData.amount),
+                    ),
+                    const SizedBox.square(dimension: kPadding6),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: kPadding8,
+                      ),
+                      child: SvgPicture.asset(
+                        colorFilter: ColorFilter.mode(
+                          themeColors.foreground200,
+                          BlendMode.srcIn,
+                        ),
+                        'lib/modal/assets/icons/arrow_down.svg',
+                        package: 'reown_appkit',
+                        width: 14.0,
+                        height: 14.0,
+                      ),
+                    ),
+                    ReceiveRow(sendData: _sendData),
+                    const SizedBox.square(dimension: kPadding16),
+                    if (_preparedSend case final preparedSend?)
+                      DetailsRow(
+                        nativeTokenData: _nativeTokenData,
+                        sendData: _sendData,
+                        requiredGasInTokens: solana.lamportsToSol(
+                          preparedSend.networkCost,
+                        ),
+                      ),
+                  ],
                 ),
-                'lib/modal/assets/icons/arrow_down.svg',
-                package: 'reown_appkit',
-                width: 14.0,
-                height: 14.0,
               ),
             ),
-            ReceiveRow(sendData: _sendData),
-            const SizedBox.square(dimension: kPadding16),
-            if (_preparedSend case final preparedSend?)
-              DetailsRow(
-                nativeTokenData: _nativeTokenData,
-                sendData: _sendData,
-                requiredGasInTokens: solana.lamportsToSol(
-                  preparedSend.networkCost,
-                ),
-              ),
             const SizedBox.square(dimension: kPadding16),
             ReviewMessageRow(problem: _errorMessage),
             const SizedBox.square(dimension: kPadding16),

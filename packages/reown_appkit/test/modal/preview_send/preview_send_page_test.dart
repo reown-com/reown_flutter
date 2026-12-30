@@ -158,6 +158,7 @@ class _FakeWidgetStack extends Fake
     with ChangeNotifier
     implements IWidgetStack {
   final List<Key> poppedUntil = [];
+  bool isClosed = false;
   final List<Widget> pushed = [];
 
   @override
@@ -167,10 +168,14 @@ class _FakeWidgetStack extends Fake
   bool canPop() => true;
 
   @override
-  bool containsKey(Key key) => key == KeyConstants.walletFeaturesPage;
+  bool containsKey(Key key) =>
+      !isClosed && key == KeyConstants.walletFeaturesPage;
 
   @override
-  void popUntil(Key key) => poppedUntil.add(key);
+  void popUntil(Key key) {
+    if (isClosed) throw Exception('The stack is empty. No widget to pop.');
+    poppedUntil.add(key);
+  }
 
   @override
   void push(
@@ -1384,20 +1389,70 @@ void main() {
         await close(tester);
       });
 
-      testWidgets('blocks when a later estimation finds no funds', (
+      for (final (error, message) in <(Object, String)>[
+        (
+          const JsonRpcError(message: 'Insufficient funds for gas'),
+          'Insufficient funds for gas',
+        ),
+        // The service throws it when the response isn't successful
+        (
+          Exception('insufficient funds for gas * price + value'),
+          'Insufficient funds',
+        ),
+      ]) {
+        testWidgets('blocks when the node finds no funds: $error', (
+          tester,
+        ) async {
+          await reviewWith(tester, token: eth, networkToken: eth, amount: '1');
+          expect(canSend(tester), isTrue);
+
+          blockchain.estimateError = error;
+          for (var i = 0; i < 2; i++) {
+            await tester.pump(const Duration(seconds: 10));
+            await settle(tester);
+            expectBlocked(tester, message);
+          }
+          await close(tester);
+        });
+
+        testWidgets('only warns for a token when the node says: $error', (
+          tester,
+        ) async {
+          blockchain.nativeBalance = null;
+          blockchain.estimateError = error;
+          await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
+          expectWarned(tester, noGas);
+
+          sendButton(tester).onTap!();
+          await settle(tester);
+          expect(modal.requests, hasLength(1));
+          await close(tester);
+        });
+      }
+
+      testWidgets('uses the last balance when it can not be read', (
         tester,
       ) async {
-        blockchain.nativeBalance = null;
-        await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
-        expect(canSend(tester), isTrue);
-
-        const message = 'Insufficient funds for gas';
-        blockchain.estimateError = const JsonRpcError(message: message);
-        for (var i = 0; i < 2; i++) {
+        Future<void> estimateWith(BigInt? balance) async {
+          blockchain.nativeBalance = balance;
           await tester.pump(const Duration(seconds: 10));
           await settle(tester);
-          expectBlocked(tester, message);
         }
+
+        blockchain.nativeBalance = BigInt.zero;
+        await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
+        expectWarned(tester, noGas);
+        await estimateWith(null);
+        expectWarned(tester, noGas);
+        await close(tester);
+
+        blockchain.nativeBalance = wei('1');
+        await reviewWith(tester, token: eth, networkToken: eth, amount: '1.5');
+        expectBlocked(tester, 'Insufficient funds');
+        await estimateWith(null);
+        expectBlocked(tester, 'Insufficient funds');
+        await estimateWith(wei('2'));
+        expect(canSend(tester), isTrue);
         await close(tester);
       });
     });
@@ -1599,7 +1654,59 @@ void main() {
       expect(canSend(tester), isFalse);
       await close(tester);
     });
+
+    testWidgets('success after closing the modal is not a failure', (
+      tester,
+    ) async {
+      await review(tester);
+      sendButton(tester).onTap!();
+      await settle(tester);
+      stack.isClosed = true;
+      await close(tester);
+      modal.answer.complete('0xhash');
+      await settle(tester);
+      expect(toasts.texts(ToastType.success), ['Send success']);
+      expect(toasts.texts(ToastType.error), isEmpty);
+    });
   });
+
+  for (final isEvm in [true, false]) {
+    final name = isEvm ? 'EVM' : 'Solana';
+    testWidgets('$name keeps Send visible in a small modal', (tester) async {
+      // Without the scroll view of the other tests, which hides the overflow
+      final chainId = isEvm ? _evmChainId : solanaChainId;
+      await http.runWithClient(() async {
+        await pumpPage(
+          tester,
+          SizedBox(
+            height: 420,
+            child: PreviewSendPage(
+              sendData: SendData(
+                amount: '5',
+                address: isEvm ? _evmRecipient : recipient,
+              ),
+              sendTokenData: isEvm
+                  ? _token(
+                      'USDC',
+                      chainId: chainId,
+                      address: '$chainId:$_evmRecipient',
+                    )
+                  : _usdc,
+              networkTokenData: isEvm ? null : _sol,
+            ),
+          ),
+          chainId,
+        );
+        await settle(tester);
+        expect(canSend(tester), isTrue);
+        expect(tester.takeException(), isNull);
+        final page = tester.getRect(find.byType(PreviewSendPage));
+        final button = tester.getRect(find.byType(PrimaryButton));
+        expect(button.bottom, lessThanOrEqualTo(page.bottom));
+        await close(tester);
+      }, () => FakeSolanaRpc.usdc().client);
+    });
+  }
 
   group('Displayed amounts', () {
     setUp(() {

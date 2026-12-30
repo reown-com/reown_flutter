@@ -75,6 +75,9 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   /// Estimated cost of the gas, in base units of the native token. It's `null`
   /// until the first estimation.
   BigInt? _gasCost;
+
+  /// The last native balance read, in base units.
+  BigInt? _nativeBalance;
   bool _isEstimating = false;
   Timer? _gasEstimationTimer;
 
@@ -147,8 +150,9 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
           ? TokenBalance(symbol: _appKitModal.selectedChain?.currency)
           : _sendTokenData);
 
-  /// The current balance of the native token in base units, or `null` if it
-  /// can't be read. The one in the list of tokens may be outdated.
+  /// The current balance of the native token in base units. If it can't be read
+  /// it's the last known one, or `null` if there is none. The one in the list of
+  /// tokens may be outdated.
   Future<BigInt?> _getNativeBalance() async {
     try {
       final response = await _blockchainService
@@ -158,11 +162,16 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
             params: [_senderAddress, 'latest'],
           )
           .timeout(_balanceTimeout);
-      return hexToInt(response.result as String);
+      return _nativeBalance = hexToInt(response.result as String);
     } catch (e) {
       _logger('[$runtimeType] the native balance can\'t be read: $e');
-      return null;
+      return _nativeBalance;
     }
+  }
+
+  String get _noGasMessage {
+    final symbol = _nativeTokenData.symbol ?? 'funds';
+    return 'Not enough $symbol to pay the network cost';
   }
 
   /// Creates a transaction that sends [amount] base units of the token.
@@ -239,8 +248,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
       final nativeCost = _isContractCall ? gasCost : _amount + gasCost;
       String? warning;
       if (balance != null && nativeCost > balance) {
-        final symbol = _nativeTokenData.symbol ?? 'funds';
-        warning = 'Not enough $symbol to pay the network cost';
+        warning = _noGasMessage;
         // Some wallets don't pay the gas of a token with the native balance
         if (!_isContractCall) throw SolanaSendException(warning);
       }
@@ -271,11 +279,24 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
 
   void _onEstimationError(Object error) {
     _logger('[$runtimeType] the estimation failed: $error');
+    final description = error.toString().toLowerCase();
+    if (_isContractCall && description.contains('insufficient funds for gas')) {
+      // The same warning as when the balance is too low
+      setState(() {
+        _errorMessage = null;
+        _warningMessage = _noGasMessage;
+        _isSendEnabled = true;
+      });
+      _startEstimationTimer();
+      return;
+    }
+    final isFundsError = description.contains('insufficient funds');
     // Other errors may have the whole response or the URL of the request
     final message = switch (error) {
       ArgumentError(:final name) => 'Invalid ${name ?? 'argument'}',
       JsonRpcError(:final message) => message ?? 'Some error happened',
       SolanaSendException(:final message) => message,
+      _ when isFundsError => 'Insufficient funds',
       _ => 'Couldn\'t estimate the network cost',
     };
     if (message != _errorMessage) {
@@ -284,8 +305,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
     setState(() {
       _errorMessage = message;
       // After any other error the last transaction is still valid
-      if (error is SolanaSendException ||
-          error.toString().toLowerCase().contains('insufficient funds')) {
+      if (error is SolanaSendException || isFundsError) {
         _isSendEnabled = false;
       }
     });
@@ -335,7 +355,6 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
       _toastService.show(
         ToastMessage(type: ToastType.success, text: 'Send success'),
       );
-      _widgetStack.popUntil(KeyConstants.walletFeaturesPage);
     } on ArgumentError catch (e) {
       _toastService.show(
         ToastMessage(
@@ -377,6 +396,10 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
         setState(() => _isSending = false);
       }
     }
+    // The modal may have been closed in the meantime
+    if (isSent && _widgetStack.containsKey(KeyConstants.walletFeaturesPage)) {
+      _widgetStack.popUntil(KeyConstants.walletFeaturesPage);
+    }
   }
 
   @override
@@ -400,37 +423,51 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SendRow(
-              sendTokenData: _sendTokenData,
-              sendData: _sendData,
-              displayAmount: DisplayAmount.exact(_sendData.amount),
-            ),
-            const SizedBox.square(dimension: kPadding6),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: kPadding8),
-              child: SvgPicture.asset(
-                colorFilter: ColorFilter.mode(
-                  themeColors.foreground200,
-                  BlendMode.srcIn,
+            // The message and the buttons are always visible
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SendRow(
+                      sendTokenData: _sendTokenData,
+                      sendData: _sendData,
+                      displayAmount: DisplayAmount.exact(_sendData.amount),
+                    ),
+                    const SizedBox.square(dimension: kPadding6),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: kPadding8,
+                      ),
+                      child: SvgPicture.asset(
+                        colorFilter: ColorFilter.mode(
+                          themeColors.foreground200,
+                          BlendMode.srcIn,
+                        ),
+                        'lib/modal/assets/icons/arrow_down.svg',
+                        package: 'reown_appkit',
+                        width: 14.0,
+                        height: 14.0,
+                      ),
+                    ),
+                    ReceiveRow(sendData: _sendData),
+                    const SizedBox.square(dimension: kPadding16),
+                    if (_gasCost case final gasCost?)
+                      DetailsRow(
+                        nativeTokenData: _nativeTokenData,
+                        sendData: _sendData,
+                        requiredGasInTokens:
+                            gasCost /
+                            BigInt.from(
+                              10,
+                            ).pow(_getDecimals(nativeToken: true)),
+                      ),
+                  ],
                 ),
-                'lib/modal/assets/icons/arrow_down.svg',
-                package: 'reown_appkit',
-                width: 14.0,
-                height: 14.0,
               ),
             ),
-            ReceiveRow(sendData: _sendData),
-            const SizedBox.square(dimension: kPadding16),
-            if (_gasCost case final gasCost?)
-              DetailsRow(
-                nativeTokenData: _nativeTokenData,
-                sendData: _sendData,
-                requiredGasInTokens:
-                    gasCost /
-                    BigInt.from(10).pow(_getDecimals(nativeToken: true)),
-              ),
             const SizedBox.square(dimension: kPadding16),
             ReviewMessageRow(problem: _problem),
             const SizedBox.square(dimension: kPadding16),
