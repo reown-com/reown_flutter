@@ -18,9 +18,11 @@ import 'package:reown_appkit/modal/services/blockchain_service/i_blockchain_serv
 import 'package:reown_appkit/modal/services/blockchain_service/models/token_balance.dart';
 import 'package:reown_appkit/modal/services/explorer_service/i_explorer_service.dart';
 import 'package:reown_appkit/modal/utils/display_amount.dart';
+import 'package:reown_appkit/modal/utils/network_tokens.dart';
 import 'package:reown_appkit/modal/widgets/buttons/network_button.dart';
 import 'package:reown_appkit/modal/widgets/buttons/simple_icon_button.dart';
 import 'package:reown_appkit/modal/widgets/icons/rounded_icon.dart';
+import 'package:reown_appkit/modal/widgets/miscellaneous/content_loading.dart';
 import 'package:reown_appkit/modal/widgets/miscellaneous/searchbar.dart';
 import 'package:reown_appkit/modal/widgets/widget_stack/i_widget_stack.dart';
 import 'package:reown_appkit/reown_appkit.dart';
@@ -36,7 +38,134 @@ class SendPage extends StatefulWidget {
   State<SendPage> createState() => _SendPageState();
 }
 
-class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
+/// Chooses the token to send, always one of the selected network. When the
+/// network changes it starts again with a token of the new one.
+class _SendPageState extends State<SendPage> {
+  IBlockChainService get _blockchainService => GetIt.I<IBlockChainService>();
+
+  IReownAppKitModal? _appKitModal;
+
+  /// The network of the tokens.
+  String? _chainId;
+  List<TokenBalance> _tokens = [];
+
+  /// The token to send, or `null` until the tokens are loaded.
+  TokenBalance? _token;
+
+  /// Why there is no token to send, once it's known.
+  String? _problem;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final appKitModal = ModalProvider.of(context).instance;
+    if (appKitModal == _appKitModal) return;
+    _appKitModal?.removeListener(_onModalChange);
+    _appKitModal = appKitModal..addListener(_onModalChange);
+    _selectToken();
+  }
+
+  @override
+  void dispose() {
+    _appKitModal?.removeListener(_onModalChange);
+    super.dispose();
+  }
+
+  void _onModalChange() {
+    if (_appKitModal!.selectedChain?.chainId == _chainId) return;
+    setState(_selectToken);
+  }
+
+  void _selectToken() {
+    final appKitModal = _appKitModal!;
+    _chainId = appKitModal.selectedChain?.chainId;
+    _tokens = appKitModal.cachedTokens(_blockchainService);
+    _problem = null;
+    final selected = _blockchainService.selectedSendToken;
+    _token = selected != null && appKitModal.isInSelectedNetwork(selected)
+        ? selected
+        : _tokens.lastOrNull;
+    if (_token == null && _chainId != null) _loadTokens();
+  }
+
+  Future<void> _loadTokens() async {
+    final chainId = _chainId;
+    var tokens = <TokenBalance>[];
+    String? problem;
+    try {
+      tokens = await _appKitModal!.loadTokens(_blockchainService);
+      if (tokens.isEmpty) problem = 'No tokens in this network';
+    } catch (_) {
+      problem = 'Couldn\'t load your tokens';
+    }
+    // The network may have changed in the meantime
+    if (!mounted || chainId != _chainId) return;
+    setState(() {
+      _tokens = tokens;
+      _token = tokens.lastOrNull;
+      _problem = problem;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_token case final token?) {
+      return _SendForm(key: ValueKey(_chainId), token: token, tokens: _tokens);
+    }
+    final problem = _problem;
+    return ModalNavbar(
+      title: 'Send',
+      divider: false,
+      body: problem == null
+          ? const ContentLoading(viewHeight: 200.0)
+          : Padding(
+              padding: const EdgeInsets.all(kPadding12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    problem,
+                    textAlign: TextAlign.center,
+                    style: ReownAppKitModalTheme.getDataOf(context)
+                        .textStyles
+                        .paragraph400
+                        .copyWith(
+                          color: ReownAppKitModalTheme.colorsOf(
+                            context,
+                          ).foreground200,
+                        ),
+                  ),
+                  const SizedBox.square(dimension: kPadding16),
+                  SizedBox(
+                    width: double.infinity,
+                    height: kListItemHeight,
+                    child: SecondaryButton(
+                      title: 'Try again',
+                      onTap: () {
+                        setState(() => _problem = null);
+                        _loadTokens();
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _SendForm extends StatefulWidget {
+  const _SendForm({super.key, required this.token, required this.tokens});
+  final TokenBalance token;
+
+  /// The tokens of the same network.
+  final List<TokenBalance> tokens;
+
+  @override
+  State<_SendForm> createState() => _SendFormState();
+}
+
+class _SendFormState extends State<_SendForm> with WidgetsBindingObserver {
   IBlockChainService get _blockchainService => GetIt.I<IBlockChainService>();
   IAnalyticsService get _analyticsService => GetIt.I<IAnalyticsService>();
   IWidgetStack get _widgetStack => GetIt.I<IWidgetStack>();
@@ -103,21 +232,20 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    final cachedTokens = _blockchainService.tokensList ?? <TokenBalance>[];
-    _selectedToken = _blockchainService.selectedSendToken ?? cachedTokens.last;
+    _selectedToken = widget.token;
     final namespace = NamespaceUtils.getNamespaceFromChain(
       _selectedToken.chainId!,
     );
 
     // TODO check this
     if (namespace == 'eip155') {
-      _networkToken = cachedTokens.firstWhereOrNull(
+      _networkToken = widget.tokens.firstWhereOrNull(
         (element) =>
             element.address == null &&
             element.chainId == _selectedToken.chainId,
       );
     } else if (namespace == NetworkUtils.solana) {
-      _networkToken = cachedTokens.firstWhereOrNull(
+      _networkToken = widget.tokens.firstWhereOrNull(
         (element) =>
             element.chainId == _selectedToken.chainId &&
             SolanaSendBuilder.isNativeToken(element),
@@ -237,7 +365,8 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   }
 
   SolanaSendBuilder get _solanaBuilder {
-    final chain = ModalProvider.of(context).instance.selectedChain!;
+    final appKitModal = ModalProvider.of(context).instance;
+    final chain = appKitModal.networkOf(_selectedToken)!;
     final connection = _solanaConnection ??= solana.Connection(
       solana.Cluster.https(Uri.parse(chain.extraRpcUrls.first).authority),
     );
@@ -437,9 +566,8 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final appKitModal = ModalProvider.of(context).instance;
-    final chainIcon = GetIt.I<IExplorerService>().getChainIcon(
-      appKitModal.selectedChain,
-    );
+    final network = appKitModal.networkOf(_selectedToken);
+    final chainIcon = GetIt.I<IExplorerService>().getChainIcon(network);
     final themeData = ReownAppKitModalTheme.getDataOf(context);
     final themeColors = ReownAppKitModalTheme.colorsOf(context);
     final problem = _problem;
@@ -510,7 +638,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
                           // TODO rename as TokenButton
                           NetworkButton(
                             serviceStatus: appKitModal.status,
-                            chainInfo: appKitModal.selectedChain,
+                            chainInfo: network,
                             title: ' ${_selectedToken.symbol}',
                             iconUrl: _selectedToken.iconUrl,
                             onTap: () {

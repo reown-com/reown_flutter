@@ -18,6 +18,7 @@ import 'package:reown_appkit/modal/services/toast_service/i_toast_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/models/toast_message.dart';
 import 'package:reown_appkit/modal/utils/core_utils.dart';
 import 'package:reown_appkit/modal/utils/display_amount.dart';
+import 'package:reown_appkit/modal/utils/network_tokens.dart';
 import 'package:reown_appkit/modal/widgets/widget_stack/i_widget_stack.dart';
 import 'package:reown_appkit/reown_appkit.dart';
 import 'package:reown_appkit/modal/constants/style_constants.dart';
@@ -152,7 +153,9 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   TokenBalance get _nativeTokenData =>
       _networkTokenData ??
       (_isContractCall
-          ? TokenBalance(symbol: _appKitModal.selectedChain?.currency)
+          ? TokenBalance(
+              symbol: _appKitModal.networkOf(_sendTokenData)?.currency,
+            )
           : _sendTokenData);
 
   /// The current balance of the native token in base units. If it can't be read
@@ -323,7 +326,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   }
 
   Future<void> _sendTransaction() async {
-    if (_isSending) return;
+    if (_isSending || !_appKitModal.isInSelectedNetwork(_sendTokenData)) return;
     setState(() => _isSending = true);
 
     var isSent = false;
@@ -462,6 +465,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
                     const SizedBox.square(dimension: kPadding16),
                     if (_gasCost case final gasCost?)
                       DetailsRow(
+                        sendTokenData: _sendTokenData,
                         nativeTokenData: _nativeTokenData,
                         sendData: _sendData,
                         requiredGasInTokens:
@@ -475,9 +479,10 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
               ),
             ),
             const SizedBox.square(dimension: kPadding16),
-            ReviewMessageRow(problem: _problem),
-            const SizedBox.square(dimension: kPadding16),
-            SendButtonRow(
+            ReviewActions(
+              sendTokenData: _sendTokenData,
+              problem: _problem,
+              isSending: _isSending,
               onCancel: () => _widgetStack.pop(),
               onSend: _isSendEnabled && !_isSending ? _sendTransaction : null,
             ),

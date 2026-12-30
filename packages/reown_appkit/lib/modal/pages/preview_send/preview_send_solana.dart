@@ -17,6 +17,7 @@ import 'package:reown_appkit/modal/services/toast_service/i_toast_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/models/toast_message.dart';
 import 'package:reown_appkit/modal/utils/core_utils.dart';
 import 'package:reown_appkit/modal/utils/display_amount.dart';
+import 'package:reown_appkit/modal/utils/network_tokens.dart';
 import 'package:reown_appkit/modal/widgets/widget_stack/i_widget_stack.dart';
 import 'package:reown_appkit/reown_appkit.dart' hide TransactionExtension;
 import 'package:reown_appkit/modal/constants/style_constants.dart';
@@ -103,7 +104,7 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
   }
 
   SolanaSendBuilder get _sendBuilder {
-    final rpcUrl = _appKitModal.selectedChain!.extraRpcUrls.first;
+    final rpcUrl = _appKitModal.networkOf(_sendTokenData)!.extraRpcUrls.first;
     _connection ??= solana.Connection(
       solana.Cluster.https(Uri.parse(rpcUrl).authority),
     );
@@ -205,6 +206,9 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
       final send = await _sendBuilder.refresh(preparedSend);
       // The user left the screen before the request was made
       if (!mounted) return;
+      if (!_appKitModal.isInSelectedNetwork(_sendTokenData)) {
+        throw const SolanaSendException(networkChangedMessage);
+      }
 
       final response = await _appKitModal.request(
         topic: _appKitModal.session!.topic,
@@ -308,6 +312,7 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
                     const SizedBox.square(dimension: kPadding16),
                     if (_preparedSend case final preparedSend?)
                       DetailsRow(
+                        sendTokenData: _sendTokenData,
                         nativeTokenData: _nativeTokenData,
                         sendData: _sendData,
                         requiredGasInTokens: solana.lamportsToSol(
@@ -319,9 +324,10 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
               ),
             ),
             const SizedBox.square(dimension: kPadding16),
-            ReviewMessageRow(problem: _errorMessage),
-            const SizedBox.square(dimension: kPadding16),
-            SendButtonRow(
+            ReviewActions(
+              sendTokenData: _sendTokenData,
+              problem: _errorMessage,
+              isSending: _isSending,
               onCancel: () => _widgetStack.pop(),
               onSend: _isSendEnabled ? _sendTransaction : null,
             ),

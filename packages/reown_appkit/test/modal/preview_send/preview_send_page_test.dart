@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:logger/logger.dart';
 import 'package:reown_appkit/modal/constants/key_constants.dart';
 import 'package:reown_appkit/modal/models/send_data.dart';
@@ -14,6 +15,7 @@ import 'package:reown_appkit/modal/pages/select_token_page.dart';
 import 'package:reown_appkit/modal/pages/send_page.dart';
 import 'package:reown_appkit/modal/pages/wallet_features_page.dart';
 import 'package:reown_appkit/modal/services/analytics_service/i_analytics_service.dart';
+import 'package:reown_appkit/modal/services/blockchain_service/blockchain_service.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/i_blockchain_service.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/models/blockchain_identity.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/models/gas_price.dart';
@@ -21,6 +23,7 @@ import 'package:reown_appkit/modal/services/blockchain_service/models/token_bala
 import 'package:reown_appkit/modal/services/blockchain_service/models/wallet_activity.dart'
     show Activity;
 import 'package:reown_appkit/modal/services/explorer_service/i_explorer_service.dart';
+import 'package:reown_appkit/modal/services/magic_service/i_magic_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/i_toast_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/models/toast_message.dart';
 import 'package:reown_appkit/modal/widgets/buttons/network_button.dart';
@@ -49,6 +52,9 @@ class _FakeCore extends Fake implements IReownCore {
 class _FakeAppKit extends Fake implements IReownAppKit {
   @override
   final IReownCore core = _FakeCore();
+
+  @override
+  final PairingMetadata metadata = _metadata;
 }
 
 final _session = ReownAppKitModalSession(
@@ -83,6 +89,16 @@ const _metadata = PairingMetadata(
   icons: [],
 );
 
+ReownAppKitModalNetworkInfo _network(String chainId) =>
+    ReownAppKitModalNetworkInfo(
+      name: 'Network',
+      chainId: chainId,
+      currency: 'COIN',
+      rpcUrl: 'https://rpc.test',
+      explorerUrl: 'https://explorer.test',
+      extraRpcUrls: const ['https://rpc.test'],
+    );
+
 class _FakeModal extends IReownAppKitModal {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -91,7 +107,13 @@ class _FakeModal extends IReownAppKitModal {
   _FakeModal(this.selectedChain);
 
   @override
-  final ReownAppKitModalNetworkInfo selectedChain;
+  ReownAppKitModalNetworkInfo selectedChain;
+
+  /// As when the app, the user or the wallet changes the network.
+  void selectNetwork(String chainId) {
+    selectedChain = _network(chainId);
+    notifyListeners();
+  }
 
   @override
   final IReownAppKit appKit = _FakeAppKit();
@@ -111,6 +133,7 @@ class _FakeModal extends IReownAppKitModal {
 
   /// Requests received by the wallet, answered with [answer].
   final List<SessionRequestParams> requests = [];
+  final List<String> requestedNetworks = [];
   Completer<dynamic> answer = Completer();
 
   @override
@@ -121,6 +144,7 @@ class _FakeModal extends IReownAppKitModal {
     String? switchToChainId,
   }) {
     requests.add(request);
+    requestedNetworks.add(chainId);
     return answer.future;
   }
 }
@@ -147,6 +171,12 @@ class _FakeAnalytics extends Fake implements IAnalyticsService {
 }
 
 class _FakeExplorer extends Fake implements IExplorerService {
+  @override
+  Set<String>? get includedWalletIds => null;
+
+  @override
+  Set<String>? get excludedWalletIds => null;
+
   @override
   String get projectId => '';
 
@@ -186,6 +216,8 @@ class _FakeWidgetStack extends Fake
   }) => pushed.add(widget);
 }
 
+class _FakeMagic extends Fake implements IMagicService {}
+
 class _FakeBlockchain extends Fake implements IBlockChainService {
   int estimates = 0;
 
@@ -193,7 +225,10 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
   Future<List<TokenBalance>> getTokenBalance({
     required String address,
     String? caip2Chain,
-  }) async => tokensList!;
+  }) => loadedTokens[caip2Chain] ?? Future.value(tokensList!);
+
+  /// The answers for each network, if they aren't [tokensList].
+  final Map<String, Future<List<TokenBalance>>> loadedTokens = {};
 
   /// The last transaction estimated.
   Map<String, dynamic>? estimated;
@@ -220,6 +255,12 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
 
   @override
   TokenBalance? selectedSendToken;
+
+  @override
+  void selectSendToken(TokenBalance? token) => selectedSendToken = token;
+
+  /// The only network of the EVM requests.
+  String evmChainId = _evmChainId;
 
   @override
   Future<GasPrice> gasPrice({required String caip2Chain}) async =>
@@ -249,7 +290,7 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
     required String method,
     required List<dynamic> params,
   }) async {
-    expect(chainId, _evmChainId);
+    expect(chainId, evmChainId);
     final isToken = method == 'eth_call';
     if (isToken) {
       expect(params, [
@@ -317,16 +358,7 @@ void main() {
   tearDown(() => GetIt.I.reset());
 
   Future<void> pumpPage(WidgetTester tester, Widget page, String chainId) {
-    modal = _FakeModal(
-      ReownAppKitModalNetworkInfo(
-        name: 'Network',
-        chainId: chainId,
-        currency: 'COIN',
-        rpcUrl: 'https://rpc.test',
-        explorerUrl: 'https://explorer.test',
-        extraRpcUrls: const ['https://rpc.test'],
-      ),
-    );
+    modal = _FakeModal(_network(chainId));
     return tester.pumpWidget(
       MaterialApp(
         home: ReownAppKitModalTheme(
@@ -2535,6 +2567,306 @@ void main() {
         expect(button.contains(text.bottomRight), isTrue);
       });
     }
+  });
+
+  group('Network change', () {
+    const base = 'eip155:8453';
+    const polygon = 'eip155:137';
+    TokenBalance usdcOf(String chainId) => _token(
+      'USDC$chainId',
+      chainId: chainId,
+      address: '$chainId:$_evmRecipient',
+      numeric: '5',
+    );
+
+    setUp(() => blockchain.tokenBalance = BigInt.from(5000000));
+
+    Future<void> fill(WidgetTester tester) async {
+      await tester.enterText(find.byType(TextFormField).first, '2');
+      await tester.enterText(find.byType(TextFormField).last, _evmRecipient);
+      await settle(tester);
+    }
+
+    void expectNetwork(WidgetTester tester, String chainId) {
+      final buttons = tester.widgetList<NetworkButton>(
+        find.byType(NetworkButton),
+      );
+      expect(buttons, isNotEmpty);
+      for (final button in buttons) {
+        expect(button.chainInfo?.chainId, chainId);
+      }
+    }
+
+    for (final (previous, current) in [
+      (solanaChainId, base),
+      (base, polygon),
+    ]) {
+      testWidgets('from $previous to $current sends in the last', (
+        tester,
+      ) async {
+        final old = previous == base ? usdcOf(base) : _usdc;
+        blockchain
+          ..evmChainId = current
+          ..tokensList = [old]
+          ..selectedSendToken = old
+          ..loadedTokens[current] = Future.value([usdcOf(current)]);
+        await pumpPage(tester, const SendPage(), current);
+        await settle(tester);
+        await fill(tester);
+        expectNetwork(tester, current);
+        expect(find.textContaining('USDC$current'), findsOneWidget);
+        sendButton(tester).onTap!();
+        final review = stack.pushed.single as PreviewSendPage;
+        expect(review.sendTokenData.chainId, current);
+
+        await pumpPage(tester, review, current);
+        await settle(tester);
+        expectNetwork(tester, current);
+        await tester.tap(find.byType(PrimaryButton));
+        await settle(tester);
+        expect(modal.requestedNetworks, [current]);
+        await close(tester);
+      });
+    }
+
+    testWidgets('a token of the same network is kept', (tester) async {
+      final eth = _token('ETH', chainId: base, decimals: '18', numeric: '2');
+      blockchain
+        ..evmChainId = base
+        ..tokensList = [usdcOf(base), eth]
+        ..selectedSendToken = usdcOf(base);
+      await pumpPage(tester, const SendPage(), base);
+      await settle(tester);
+      expect(find.textContaining('USDC$base'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('a late list of the previous network is ignored', (
+      tester,
+    ) async {
+      final late = Completer<List<TokenBalance>>();
+      blockchain
+        ..evmChainId = polygon
+        ..loadedTokens[base] = late.future
+        ..loadedTokens[polygon] = Future.value([usdcOf(polygon)]);
+      await pumpPage(tester, const SendPage(), base);
+      await settle(tester);
+      expect(find.byType(TextFormField), findsNothing);
+      modal.selectNetwork(polygon);
+      await settle(tester);
+      late.complete([usdcOf(base)]);
+      await settle(tester);
+      expect(find.textContaining('USDC$polygon'), findsOneWidget);
+      expect(find.textContaining('USDC$base'), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('a failed list can be loaded again', (tester) async {
+      blockchain
+        ..evmChainId = base
+        ..tokensList = [_usdc]
+        ..selectedSendToken = _usdc
+        ..loadedTokens[base] = (Future.error(Exception())..ignore());
+      await pumpPage(tester, const SendPage(), base);
+      await settle(tester);
+      expect(find.text('Couldn\'t load your tokens'), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+
+      blockchain.loadedTokens[base] = Future.value([usdcOf(base)]);
+      await tester.tap(find.text('Try again'));
+      await settle(tester);
+      expect(find.textContaining('USDC$base'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('a network without tokens has nothing to send', (tester) async {
+      blockchain.tokensList = [];
+      await pumpPage(tester, const SendPage(), base);
+      await settle(tester);
+      expect(find.text('No tokens in this network'), findsOneWidget);
+    });
+
+    testWidgets('with Send open starts again', (tester) async {
+      blockchain
+        ..evmChainId = base
+        ..tokensList = [usdcOf(base)]
+        ..loadedTokens[polygon] = Future.value([usdcOf(polygon)]);
+      await pumpPage(tester, const SendPage(), base);
+      await settle(tester);
+      await fill(tester);
+      expect(canSend(tester), isTrue);
+
+      blockchain.evmChainId = polygon;
+      modal.selectNetwork(polygon);
+      await settle(tester);
+      expect(find.textContaining('USDC$base'), findsNothing);
+      expect(find.textContaining('USDC$polygon'), findsOneWidget);
+      expect(find.text('Add amount'), findsOneWidget);
+      expectNetwork(tester, polygon);
+      await close(tester);
+    });
+
+    Future<void> review(WidgetTester tester) async {
+      blockchain.evmChainId = base;
+      await pumpPage(
+        tester,
+        PreviewSendPage(
+          sendData: SendData(amount: '2', address: _evmRecipient),
+          sendTokenData: usdcOf(base),
+          networkTokenData: null,
+        ),
+        base,
+      );
+      await settle(tester);
+      expect(canSend(tester), isTrue);
+    }
+
+    testWidgets('with Review open blocks the send', (tester) async {
+      await review(tester);
+      modal.selectNetwork(polygon);
+      await settle(tester);
+      expect(canSend(tester), isFalse);
+      expectHighlighted(tester, 'The network changed');
+      expectNetwork(tester, base);
+
+      modal.selectNetwork(base);
+      await settle(tester);
+      expect(canSend(tester), isTrue);
+      expect(find.textContaining('The network changed'), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('during a request waits for its answer', (tester) async {
+      await review(tester);
+      await tester.tap(find.byType(PrimaryButton));
+      await settle(tester);
+      modal.selectNetwork(polygon);
+      await settle(tester);
+      expect(find.textContaining('The network changed'), findsNothing);
+
+      modal.answer.completeError(const JsonRpcError(code: 5000, message: 'No'));
+      await settle(tester);
+      expect(canSend(tester), isFalse);
+      expectHighlighted(tester, 'The network changed');
+      expect(modal.requestedNetworks, [base]);
+      await close(tester);
+    });
+
+    testWidgets('just before the request cancels it', (tester) async {
+      final rpc = FakeSolanaRpc({
+        sender: FakeAccount.wallet(lamports: 1500000000),
+        recipient: FakeAccount.wallet(),
+      });
+      await http.runWithClient(() async {
+        await pumpPage(
+          tester,
+          PreviewSendPage(
+            sendData: SendData(amount: '0.1', address: recipient),
+            sendTokenData: _sol,
+            networkTokenData: _sol,
+          ),
+          solanaChainId,
+        );
+        await settle(tester);
+        await tester.tap(find.byType(PrimaryButton));
+        modal.selectNetwork(base);
+        await settle(tester);
+        expect(modal.requests, isEmpty);
+        expect(toasts.texts(ToastType.error), [
+          contains('The network changed'),
+        ]);
+        await close(tester);
+      }, () => rpc.client);
+    });
+
+    testWidgets('changes the tokens of the selector', (tester) async {
+      final late = Completer<List<TokenBalance>>();
+      blockchain
+        ..tokensList = [_usdc]
+        ..loadedTokens[base] = late.future
+        ..loadedTokens[polygon] = Future.value([usdcOf(polygon)]);
+      await pumpPage(tester, const SelectTokenPage(), base);
+      await settle(tester);
+      expect(find.text('USDC'), findsNothing);
+      modal.selectNetwork(polygon);
+      await settle(tester);
+      late.complete([usdcOf(base)]);
+      await settle(tester);
+      expect(find.text('USDC$polygon'), findsOneWidget);
+      expect(find.text('USDC$base'), findsNothing);
+    });
+
+    testWidgets('does not change the override tokens', (tester) async {
+      await pumpPage(
+        tester,
+        SelectTokenPage(overrideTokens: [usdcOf(base)]),
+        base,
+      );
+      await settle(tester);
+      modal.selectNetwork(polygon);
+      await settle(tester);
+      expect(find.text('USDC$base'), findsOneWidget);
+    });
+
+    for (final isError in [false, true]) {
+      testWidgets('a late list after leaving the wallet, error: $isError', (
+        tester,
+      ) async {
+        final late = Completer<List<TokenBalance>>();
+        blockchain.loadedTokens[base] = late.future;
+        await pumpPage(tester, const WalletFeaturesPage(), base);
+        await settle(tester);
+        await close(tester);
+        isError ? late.completeError(Exception()) : late.complete([]);
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+      });
+
+      test('the service keeps the last list, error: $isError', () async {
+        final late = Completer<http.Response>();
+        http.Response answer(String chainId) => http.Response(
+          '{"balances": [{"symbol": "USDC", "chainId": "$chainId"}]}',
+          200,
+        );
+        final client = MockClient(
+          (request) async => request.url.queryParameters['chainId'] == base
+              ? late.future
+              : answer(polygon),
+        );
+        await http.runWithClient(() async {
+          final service = BlockChainService(core: _FakeCore());
+          Future<Object?> load(String chainId) async {
+            try {
+              return await service.getTokenBalance(
+                address: _evmSender,
+                caip2Chain: chainId,
+              );
+            } catch (_) {
+              return null;
+            }
+          }
+
+          final previous = load(base);
+          await load(polygon);
+          late.complete(isError ? http.Response('', 500) : answer(base));
+          await previous;
+          expect(service.tokensList?.single.chainId, polygon);
+        }, () => client);
+      });
+    }
+
+    testWidgets('the modal forgets the token', (tester) async {
+      GetIt.I.registerSingleton<IMagicService>(_FakeMagic());
+      await tester.pumpWidget(const SizedBox());
+      final appKitModal = ReownAppKitModal(
+        context: tester.element(find.byType(SizedBox)),
+        appKit: _FakeAppKit(),
+      );
+      blockchain.selectedSendToken = usdcOf(base);
+      // Notifies without a network, since the project id isn't valid
+      await appKitModal.init();
+      expect(blockchain.selectedSendToken, isNull);
+    });
   });
 
   group('Displayed amounts', () {

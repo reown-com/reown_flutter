@@ -9,6 +9,7 @@ import 'package:reown_appkit/modal/services/blockchain_service/i_blockchain_serv
 import 'package:reown_appkit/modal/services/blockchain_service/models/token_balance.dart';
 import 'package:reown_appkit/modal/services/explorer_service/i_explorer_service.dart';
 import 'package:reown_appkit/modal/utils/display_amount.dart';
+import 'package:reown_appkit/modal/utils/network_tokens.dart';
 import 'package:reown_appkit/modal/widgets/navigation/navbar.dart';
 import 'package:reown_appkit/modal/widgets/modal_provider.dart';
 import 'package:reown_appkit/modal/widgets/icons/rounded_icon.dart';
@@ -31,37 +32,54 @@ class _SelectTokenPageState extends State<SelectTokenPage> {
 
   List<TokenBalance> _tokens = [];
 
+  IReownAppKitModal? _appKitModal;
+
+  /// The network of the tokens.
+  String? _chainId;
+
+  bool get _hasOverrideTokens => widget.overrideTokens.isNotEmpty;
+
   @override
   void initState() {
     super.initState();
-    if (widget.overrideTokens.isNotEmpty) {
-      _tokens.addAll(widget.overrideTokens);
-    } else {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        try {
-          final appKitModal = ModalProvider.of(context).instance;
-          final chainId = appKitModal.selectedChain!.chainId;
-          final namespace = NamespaceUtils.getNamespaceFromChain(chainId);
-          final address = appKitModal.session!.getAddress(namespace)!;
+    _tokens = [...widget.overrideTokens];
+  }
 
-          // cached items
-          final cachedTokens =
-              _blockchainService.tokensList ?? <TokenBalance>[];
-          if (cachedTokens.isNotEmpty) {
-            _tokens = List<TokenBalance>.from(cachedTokens);
-          } else {
-            _tokens = await _blockchainService.getTokenBalance(
-              address: address,
-              caip2Chain: chainId,
-            );
-          }
-          setState(() {});
-        } catch (e) {
-          _tokens = [];
-          setState(() {});
-        }
-      });
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final appKitModal = ModalProvider.of(context).instance;
+    if (_hasOverrideTokens || appKitModal == _appKitModal) return;
+    _appKitModal?.removeListener(_onModalChange);
+    _appKitModal = appKitModal..addListener(_onModalChange);
+    _loadTokens();
+  }
+
+  @override
+  void dispose() {
+    _appKitModal?.removeListener(_onModalChange);
+    super.dispose();
+  }
+
+  void _onModalChange() {
+    if (_appKitModal!.selectedChain?.chainId == _chainId) return;
+    setState(() => _tokens = []);
+    _loadTokens();
+  }
+
+  Future<void> _loadTokens() async {
+    final appKitModal = _appKitModal!;
+    final chainId = _chainId = appKitModal.selectedChain?.chainId;
+    if (chainId == null) return;
+    var tokens = <TokenBalance>[];
+    try {
+      tokens = await appKitModal.loadTokens(_blockchainService);
+    } catch (_) {
+      // Without tokens there is nothing to select
     }
+    // The network may have changed in the meantime
+    if (!mounted || chainId != _chainId) return;
+    setState(() => _tokens = tokens);
   }
 
   @override
@@ -140,7 +158,7 @@ class _SelectTokenPageState extends State<SelectTokenPage> {
                           clipBehavior: Clip.antiAlias,
                           child: RoundedIcon(
                             imageUrl: GetIt.I<IExplorerService>().getChainIcon(
-                              appKitModal.selectedChain,
+                              appKitModal.networkOf(token),
                             ),
                             padding: 2.0,
                             size: 15.0,
