@@ -83,6 +83,9 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   /// Why the last estimation failed, if it did.
   String? _errorMessage;
 
+  /// A problem of the last estimation that doesn't prevent sending.
+  String? _warningMessage;
+
   void _logger(String m) => _appKitModal.appKit!.core.logger.d(m);
   //
   @override
@@ -236,13 +239,17 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
       }
       // Without the buffer, which could block a send that is possible
       final nativeCost = _isContractCall ? gasCost : _amount + gasCost;
+      String? warning;
       if (balance != null && nativeCost > balance) {
         final symbol = _nativeTokenData.symbol ?? 'funds';
-        throw SolanaSendException('Not enough $symbol to pay the network cost');
+        warning = 'Not enough $symbol to pay the network cost';
+        // Some wallets don't pay the gas of a token with the native balance
+        if (!_isContractCall) throw SolanaSendException(warning);
       }
 
       setState(() {
         _errorMessage = null;
+        _warningMessage = warning;
         _isSendEnabled = true;
       });
       _startEstimationTimer();
@@ -254,9 +261,10 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
     }
   }
 
-  /// Why it can't be sent, or a reminder to check the transaction.
+  /// Why it can't be sent or may fail, or a reminder to check the transaction.
   String get _reviewMessage =>
-      (_isSendEnabled ? null : _errorMessage) ?? 'Review transaction carefully';
+      (_isSendEnabled ? _warningMessage : _errorMessage) ??
+      'Review transaction carefully';
 
   void _startEstimationTimer() {
     _gasEstimationTimer ??= Timer.periodic(

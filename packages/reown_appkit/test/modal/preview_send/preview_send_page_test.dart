@@ -1164,6 +1164,16 @@ void main() {
         expect(find.textContaining(error, findRichText: true), findsOneWidget);
       }
 
+      // Another account may pay the gas of a token
+      void expectWarned(WidgetTester tester, String warning) {
+        expect(canSend(tester), isTrue);
+        expect(toasts.shown, isEmpty);
+        expect(
+          find.textContaining(warning, findRichText: true),
+          findsOneWidget,
+        );
+      }
+
       // The gas costs 0.000021 ETH, without the margin
       for (final (amount, error) in [
         ('1.999979', null),
@@ -1210,8 +1220,12 @@ void main() {
           if (isEnough) {
             expect(canSend(tester), isTrue);
             expect(toasts.shown, isEmpty);
+            expect(
+              find.textContaining(noGas, findRichText: true),
+              findsNothing,
+            );
           } else {
-            expectBlocked(tester, noGas);
+            expectWarned(tester, noGas);
           }
           await close(tester);
         });
@@ -1232,8 +1246,8 @@ void main() {
           await settle(tester);
         }
 
-        blockchain.nativeBalance = wei('0.00003');
-        await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
+        blockchain.nativeBalance = wei('1.00003');
+        await reviewWith(tester, token: eth, networkToken: eth, amount: '1');
         expect(canSend(tester), isTrue);
 
         await estimateAt(2);
@@ -1251,12 +1265,13 @@ void main() {
       testWidgets('is checked again when the balance changes', (tester) async {
         blockchain.nativeBalance = BigInt.zero;
         await reviewWith(tester, token: usdc, networkToken: eth, amount: '5');
-        expectBlocked(tester, noGas);
+        expectWarned(tester, noGas);
 
         blockchain.nativeBalance = wei('1');
         await tester.pump(const Duration(seconds: 10));
         await settle(tester);
         expect(canSend(tester), isTrue);
+        expect(find.textContaining(noGas, findRichText: true), findsNothing);
         await close(tester);
       });
 
@@ -1271,7 +1286,7 @@ void main() {
         blockchain.nativeBalance = BigInt.zero;
         await tester.pump(const Duration(seconds: 10));
         await settle(tester);
-        expectBlocked(tester, 'Not enough COIN to pay the network cost');
+        expectWarned(tester, 'Not enough COIN to pay the network cost');
         await close(tester);
       });
 
