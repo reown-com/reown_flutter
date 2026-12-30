@@ -1751,6 +1751,8 @@ class ReownAppKitModal
 
   /// The token to send is only valid in the network where it was chosen.
   void _forgetTokenOfOtherNetwork() {
+    // dispose() notifies after it unregisters the services
+    if (!GetIt.I.isRegistered<IBlockChainService>()) return;
     final token = _blockchainService.selectedSendToken;
     if (token != null && token.chainId != _selectedChainID) {
       _blockchainService.selectSendToken(null);
