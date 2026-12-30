@@ -1158,20 +1158,30 @@ void main() {
         await settle(tester);
       }
 
+      Color? messageColor(WidgetTester tester, String message) {
+        final text = tester.widget<RichText>(
+          find.textContaining(message, findRichText: true),
+        );
+        return (text.text as TextSpan).children!.last.style?.color;
+      }
+
+      void expectHighlighted(WidgetTester tester, String message) {
+        final context = tester.element(find.byType(PrimaryButton));
+        final colors = ReownAppKitModalTheme.colorsOf(context);
+        expect(messageColor(tester, message), colors.error100);
+      }
+
       void expectBlocked(WidgetTester tester, String error) {
         expect(canSend(tester), isFalse);
         expect(toasts.texts(ToastType.error), [error]);
-        expect(find.textContaining(error, findRichText: true), findsOneWidget);
+        expectHighlighted(tester, error);
       }
 
       // Another account may pay the gas of a token
       void expectWarned(WidgetTester tester, String warning) {
         expect(canSend(tester), isTrue);
         expect(toasts.shown, isEmpty);
-        expect(
-          find.textContaining(warning, findRichText: true),
-          findsOneWidget,
-        );
+        expectHighlighted(tester, warning);
       }
 
       // The gas costs 0.000021 ETH, without the margin
@@ -1272,6 +1282,11 @@ void main() {
         await settle(tester);
         expect(canSend(tester), isTrue);
         expect(find.textContaining(noGas, findRichText: true), findsNothing);
+        final context = tester.element(find.byType(PrimaryButton));
+        expect(
+          messageColor(tester, 'Review transaction carefully'),
+          ReownAppKitModalTheme.colorsOf(context).foreground200,
+        );
         await close(tester);
       });
 

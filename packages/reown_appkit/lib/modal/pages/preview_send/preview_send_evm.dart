@@ -261,10 +261,8 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
     }
   }
 
-  /// Why it can't be sent or may fail, or a reminder to check the transaction.
-  String get _reviewMessage =>
-      (_isSendEnabled ? _warningMessage : _errorMessage) ??
-      'Review transaction carefully';
+  /// Why it can't be sent or may fail, if there is a problem.
+  String? get _problem => _isSendEnabled ? _warningMessage : _errorMessage;
 
   void _startEstimationTimer() {
     _gasEstimationTimer ??= Timer.periodic(
@@ -394,6 +392,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   Widget build(BuildContext context) {
     final themeColors = ReownAppKitModalTheme.colorsOf(context);
     final themeData = ReownAppKitModalTheme.getDataOf(context);
+    final problem = _problem;
     return ModalNavbar(
       title: 'Review send',
       divider: false,
@@ -445,7 +444,9 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
                     WidgetSpan(
                       child: RoundedIcon(
                         assetPath: 'lib/modal/assets/icons/warning.svg',
-                        assetColor: themeColors.foreground250,
+                        assetColor: problem == null
+                            ? themeColors.foreground250
+                            : themeColors.error100,
                         circleColor: Colors.transparent,
                         borderColor: Colors.transparent,
                         padding: 0.0,
@@ -454,9 +455,11 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
                       alignment: ui.PlaceholderAlignment.middle,
                     ),
                     TextSpan(
-                      text: ' $_reviewMessage',
+                      text: ' ${problem ?? 'Review transaction carefully'}',
                       style: themeData.textStyles.small400.copyWith(
-                        color: themeColors.foreground200,
+                        color: problem == null
+                            ? themeColors.foreground200
+                            : themeColors.error100,
                       ),
                     ),
                   ],
