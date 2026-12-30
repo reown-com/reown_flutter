@@ -1787,7 +1787,13 @@ void main() {
       final primary = find.byType(PrimaryButton);
       if (primary.evaluate().isNotEmpty) {
         final button = tester.widget<PrimaryButton>(primary);
-        expect(button.onTap, isNotNull);
+        final tappable = find.descendant(
+          of: primary,
+          matching: find.byType(FilledButton),
+        );
+        final isEnabled = tester.widget<FilledButton>(tappable).enabled;
+        expect(isEnabled, !button.loading);
+        if (button.loading) return 'Loading';
         return button.title;
       }
       final button = tester.widget<SecondaryButton>(
@@ -1971,7 +1977,7 @@ void main() {
         await open(tester, usdc);
         await enterAddress(tester, _evmRecipient);
         isMax ? await tapMax(tester) : await enterAmount(tester, '5');
-        expect(title(tester), 'Review send');
+        expect(title(tester), 'Loading');
         blocker.complete();
         await settle(tester);
         expect(title(tester), isMax ? 'Review send' : 'Insufficient funds');
@@ -2135,10 +2141,10 @@ void main() {
           await enterAmount(tester, '0.5');
           rpc.onRequest = (_) => blocker.future;
           await enterAddress(tester, usdcMint);
-          // It doesn't block meanwhile
-          expect(title(tester), 'Review send');
+          expect(title(tester), 'Loading');
           rpc.onRequest = null;
           await enterAddress(tester, recipient);
+          expect(title(tester), 'Review send');
           blocker.complete();
           await settle(tester);
           expect(title(tester), 'Review send');
@@ -2165,6 +2171,153 @@ void main() {
           expect(title(tester), notWallet);
           await close(tester);
         }, () => rpc.client);
+      });
+    });
+
+    group('loader', () {
+      const notWallet = 'Not a wallet address';
+
+      for (final (address, expected) in [
+        (recipient, 'Review send'),
+        (usdcMint, notWallet),
+      ]) {
+        testWidgets('is shown until the recipient is read: $expected', (
+          tester,
+        ) async {
+          final semantics = tester.ensureSemantics();
+          final rpc = FakeSolanaRpc.usdc();
+          await http.runWithClient(() async {
+            await open(tester, _usdc);
+            await enterAmount(tester, '1');
+            final size = tester.getSize(find.byType(SecondaryButton));
+            final blocker = Completer<void>();
+            rpc.onRequest = (_) => blocker.future;
+            await enterAddress(tester, address);
+            expect(title(tester), 'Loading');
+            expect(tester.getSize(find.byType(PrimaryButton)), size);
+            expect(find.bySemanticsLabel(RegExp('Loading')), findsOneWidget);
+
+            // A known problem is shown instead
+            await enterAmount(tester, '0.0000001');
+            expect(title(tester), 'Too many decimals');
+            await enterAmount(tester, '1');
+            expect(title(tester), 'Loading');
+
+            blocker.complete();
+            await settle(tester);
+            expect(title(tester), expected);
+            await close(tester);
+          }, () => rpc.client);
+          semantics.dispose();
+        });
+      }
+
+      testWidgets('is not shown when the recipient is read again', (
+        tester,
+      ) async {
+        final rpc = FakeSolanaRpc.usdc();
+        await http.runWithClient(() async {
+          await open(tester, _usdc);
+          await enterAmount(tester, '1');
+          var blocker = Completer<void>();
+          rpc.onRequest = (_) => blocker.future;
+          rpc.failingMethods.add('getMultipleAccounts');
+          await enterAddress(tester, recipient);
+          expect(title(tester), 'Loading');
+          blocker.complete();
+          await settle(tester);
+          expect(title(tester), 'Review send');
+
+          // The retry, and then a refresh of the balance
+          for (var i = 0; i < 2; i++) {
+            blocker = Completer();
+            rpc.requests.clear();
+            await tester.pump(const Duration(seconds: 10));
+            await settle(tester);
+            expect(rpc.requests, isNotEmpty);
+            expect(title(tester), 'Review send');
+            rpc.failingMethods.clear();
+            blocker.complete();
+            await settle(tester);
+            expect(title(tester), 'Review send');
+          }
+          await close(tester);
+        }, () => rpc.client);
+      });
+
+      testWidgets('has one time limit for all the requests of a check', (
+        tester,
+      ) async {
+        final rpc = FakeSolanaRpc.usdc();
+        await http.runWithClient(() async {
+          await open(tester, _usdc);
+          await enterAmount(tester, '1');
+          // The first request answers, the second one never does
+          rpc.onRequest = (_) => rpc.requests.length == 1
+              ? Future.delayed(const Duration(seconds: 3))
+              : Completer<void>().future;
+          rpc.requests.clear();
+          await enterAddress(tester, offCurveRecipient);
+          await tester.pump(const Duration(milliseconds: 3500));
+          expect(rpc.requests, hasLength(2));
+          expect(title(tester), 'Loading');
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(title(tester), 'Review send');
+          await close(tester);
+          await tester.pump(const Duration(seconds: 4));
+        }, () => rpc.client);
+      });
+
+      for (final token in [eth, usdc, _usdc]) {
+        final isSolana = token == _usdc;
+        final name = '${token.symbol} on ${isSolana ? 'Solana' : 'EVM'}';
+        testWidgets('is shown until the first balance of $name', (
+          tester,
+        ) async {
+          final rpc = FakeSolanaRpc.usdc();
+          await http.runWithClient(() async {
+            for (final answers in [true, false]) {
+              final blocker = Completer<void>();
+              blockchain.balanceBlocker = blocker;
+              rpc.onRequest = (_) => blocker.future;
+              await open(tester, token);
+              await enterAmount(tester, '1000');
+              expect(title(tester), 'Add address');
+              await enterAddress(tester, isSolana ? recipient : _evmRecipient);
+              expect(title(tester), 'Loading');
+              if (answers) {
+                blocker.complete();
+                await settle(tester);
+                expect(title(tester), 'Insufficient funds');
+              } else {
+                await tester.pump(const Duration(seconds: 4));
+                expect(title(tester), 'Review send');
+              }
+
+              // Not in the next ones
+              blockchain.balanceBlocker = Completer();
+              rpc.onRequest = (_) => Completer<void>().future;
+              await enterAmount(tester, '1');
+              await tester.pump(const Duration(seconds: 10));
+              await settle(tester);
+              expect(title(tester), 'Review send');
+              await close(tester);
+              await tester.pump(const Duration(seconds: 4));
+            }
+          }, () => rpc.client);
+        });
+      }
+
+      testWidgets('is shown until the first network cost', (tester) async {
+        final blocker = blockchain.estimateBlocker = Completer();
+        await open(tester, eth);
+        await enterAmount(tester, '1.9999999');
+        await enterAddress(tester, _evmRecipient);
+        expect(title(tester), 'Loading');
+        blocker.complete();
+        await settle(tester);
+        expect(title(tester), noGas);
+        await close(tester);
       });
     });
 

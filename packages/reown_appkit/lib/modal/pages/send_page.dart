@@ -51,8 +51,9 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   late final TokenBalance? _networkToken;
 
   static const _refreshInterval = Duration(seconds: 10);
-  // Shorter than the interval, so that requests don't overlap
-  static const _requestTimeout = Duration(seconds: 4);
+  // For each check, even if it takes several requests. It's shorter than the
+  // interval, so that they don't overlap
+  static const _checkTimeout = Duration(seconds: 4);
 
   /// The last balance read, in base units of the token.
   BigInt? _balance;
@@ -61,9 +62,12 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   /// of `null` is the least it can cost, used until the recipient is known.
   final Map<String?, BigInt> _networkCosts = {};
 
-  /// Whether each Solana recipient can receive the token. Without an answer it
-  /// isn't in the map.
-  final Map<String, bool> _recipients = {};
+  /// Whether the balance and the network cost are being read for the first time.
+  late bool _isFirstRead = _isEvm || _isSolana;
+
+  /// Whether each Solana recipient can receive the token, or `null` if it
+  /// couldn't be read. It isn't in the map before the first answer.
+  final Map<String, bool?> _recipients = {};
   final Set<String> _recipientsBeingRead = {};
 
   /// The amount entered by the Max button.
@@ -141,7 +145,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     if (_isEvm || _isSolana) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _refresh();
+        _readFirstTime();
         _refreshTimer = Timer.periodic(_refreshInterval, (_) => _refresh());
       });
     }
@@ -153,6 +157,20 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     _solanaConnection?.dispose();
     _addressFocus.dispose();
     super.dispose();
+  }
+
+  Future<void> _readFirstTime() async {
+    await Future.wait([_readBalance(), _readNetworkCost()]);
+    if (mounted) setState(() => _isFirstRead = false);
+  }
+
+  /// Whether a check that may find a problem has no answer yet. It's not the
+  /// case when something is read again.
+  bool get _isLoading {
+    final recipient = _recipient;
+    return _isFirstRead ||
+        (_recipientsBeingRead.contains(recipient) &&
+            !_recipients.containsKey(recipient));
   }
 
   void _refresh() {
@@ -177,7 +195,9 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     final decimals = _decimals;
     if (decimals == null) return;
     try {
-      final balance = await (_isEvm ? _evmBalance() : _solanaBalance());
+      final balance = await (_isEvm ? _evmBalance() : _solanaBalance()).timeout(
+        _checkTimeout,
+      );
       if (!mounted) return;
       final isMax = _maxAmount != null && _amountController.text == _maxAmount;
       setState(() {
@@ -202,16 +222,14 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
         : NamespaceUtils.getAccount(_selectedToken.address!);
     // balanceOf(address)
     final data = '0x70a08231${owner.replaceFirst('0x', '').padLeft(64, '0')}';
-    final response = await _blockchainService
-        .rawCall(
-          chainId: _selectedToken.chainId!,
-          method: contract == null ? 'eth_getBalance' : 'eth_call',
-          params: [
-            contract == null ? owner : {'to': contract, 'data': data},
-            'latest',
-          ],
-        )
-        .timeout(_requestTimeout);
+    final response = await _blockchainService.rawCall(
+      chainId: _selectedToken.chainId!,
+      method: contract == null ? 'eth_getBalance' : 'eth_call',
+      params: [
+        contract == null ? owner : {'to': contract, 'data': data},
+        'latest',
+      ],
+    );
     return hexToInt(response.result as String);
   }
 
@@ -220,7 +238,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     final connection = _solanaConnection ??= solana.Connection(
       solana.Cluster.https(Uri.parse(chain.extraRpcUrls.first).authority),
     );
-    return SolanaSendBuilder(connection, rpcTimeout: _requestTimeout);
+    return SolanaSendBuilder(connection, rpcTimeout: _checkTimeout);
   }
 
   String? get _solanaTokenAddress =>
@@ -237,15 +255,17 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   Future<void> _readRecipient() async {
     final recipient = _recipient;
     if (!_isSolana || recipient == null || _isOwnAddressBlocked) return;
-    if (_recipients.containsKey(recipient)) return;
+    if (_recipients[recipient] != null) return;
     if (!_recipientsBeingRead.add(recipient)) return;
     bool? isValid;
     try {
-      await _solanaBuilder.checkRecipient(
-        chainId: _selectedToken.chainId!,
-        recipient: recipient,
-        tokenAddress: _solanaTokenAddress,
-      );
+      await _solanaBuilder
+          .checkRecipient(
+            chainId: _selectedToken.chainId!,
+            recipient: recipient,
+            tokenAddress: _solanaTokenAddress,
+          )
+          .timeout(_checkTimeout);
       isValid = true;
     } on SolanaRecipientException {
       isValid = false;
@@ -253,9 +273,9 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
       // The review screen checks it again
     }
     _recipientsBeingRead.remove(recipient);
-    if (!mounted || isValid == null) return;
+    if (!mounted) return;
     // By recipient, so a late answer never applies to another
-    setState(() => _recipients[recipient] = isValid!);
+    setState(() => _recipients[recipient] = isValid);
   }
 
   /// Reads the cost of sending the native token of an EVM network. It doesn't
@@ -277,7 +297,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
           transaction: transaction.toJson(),
           caip2Chain: chainId,
         ),
-      ).wait.timeout(_requestTimeout);
+      ).wait.timeout(_checkTimeout);
       final gasPrice = price.standard;
       if (!mounted || gasPrice == null) return;
       // By recipient, so a late answer never replaces the one of another
@@ -554,6 +574,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
                     child: problem == null
                         ? PrimaryButton(
                             title: 'Review send',
+                            loading: _isLoading,
                             onTap: () {
                               _widgetStack.push(
                                 PreviewSendPage(

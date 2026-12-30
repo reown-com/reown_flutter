@@ -33,6 +33,7 @@ class PrimaryButton extends StatelessWidget {
               child: CircularProgressIndicator(
                 color: themeColors.accent100,
                 strokeWidth: 2.0,
+                semanticsLabel: 'Loading',
               ),
             )
           : Text(title),
