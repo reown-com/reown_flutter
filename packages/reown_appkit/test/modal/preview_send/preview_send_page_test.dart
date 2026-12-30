@@ -2030,6 +2030,144 @@ void main() {
       await close(tester);
     });
 
+    group('recipient', () {
+      const ownAddress = 'Can\'t send to your own address';
+      const notWallet = 'Not a wallet address';
+      // The base point of the curve
+      final newWallet = base58.encode(
+        Uint8List(32)
+          ..fillRange(0, 32, 0x66)
+          ..[0] = 0x58,
+      );
+
+      testWidgets('can be the own address except for a Solana token', (
+        tester,
+      ) async {
+        final rpc = FakeSolanaRpc.usdc();
+        await http.runWithClient(() async {
+          await open(tester, _usdc);
+          rpc.requests.clear();
+          await enterAmount(tester, '1');
+          await enterAddress(tester, sender);
+          expect(title(tester), ownAddress);
+          expect(rpc.requests, isEmpty);
+          // The problems of the amount are shown first
+          await enterAmount(tester, '101');
+          expect(title(tester), 'Insufficient funds');
+          await close(tester);
+
+          await open(tester, _sol);
+          await enterAmount(tester, '0.5');
+          await enterAddress(tester, sender);
+          expect(title(tester), 'Review send');
+          await close(tester);
+        }, () => rpc.client);
+
+        for (final token in [eth, usdc]) {
+          await open(tester, token);
+          await enterAmount(tester, '1');
+          await enterAddress(tester, _evmSender);
+          expect(title(tester), 'Review send');
+          await close(tester);
+        }
+      });
+
+      for (final token in [_sol, _usdc]) {
+        testWidgets('must be a wallet for ${token.symbol}', (tester) async {
+          final rpc = FakeSolanaRpc.usdc()
+            ..accounts[tokenProgram] = FakeAccount(
+              owner: 'BPFLoader2111111111111111111111111111111111',
+              data: Uint8List(0),
+              executable: true,
+            );
+          await http.runWithClient(() async {
+            await open(tester, token);
+            await enterAmount(tester, '0.5');
+            for (final (address, expected) in [
+              (usdcMint, notWallet),
+              (recipientUsdc, notWallet),
+              (tokenProgram, notWallet),
+              (recipient, 'Review send'),
+              // Nobody could move the tokens of a new account
+              (offCurveRecipient, token == _usdc ? notWallet : 'Review send'),
+              // A wallet without an account
+              (newWallet, 'Review send'),
+            ]) {
+              await enterAddress(tester, address);
+              expect(title(tester), expected, reason: address);
+            }
+
+            // It isn't read again
+            rpc.requests.clear();
+            await enterAddress(tester, usdcMint);
+            await enterAmount(tester, '0.6');
+            expect(title(tester), notWallet);
+            expect(rpc.requests, isEmpty);
+            await enterAmount(tester, '1000');
+            expect(title(tester), 'Insufficient funds');
+            await close(tester);
+          }, () => rpc.client);
+        });
+      }
+
+      testWidgets('off curve can have an account for the token', (
+        tester,
+      ) async {
+        final rpc = FakeSolanaRpc.usdc()
+          ..accounts[offCurveRecipientUsdc] = fakeTokenAccount(
+            mint: usdcMint,
+            owner: offCurveRecipient,
+          );
+        await http.runWithClient(() async {
+          await open(tester, _usdc);
+          await enterAmount(tester, '1');
+          await enterAddress(tester, offCurveRecipient);
+          expect(title(tester), 'Review send');
+          await close(tester);
+        }, () => rpc.client);
+      });
+
+      testWidgets('ignores a late answer for another address', (tester) async {
+        final blocker = Completer<void>();
+        final rpc = FakeSolanaRpc.usdc();
+        await http.runWithClient(() async {
+          await open(tester, _sol);
+          await enterAmount(tester, '0.5');
+          rpc.onRequest = (_) => blocker.future;
+          await enterAddress(tester, usdcMint);
+          // It doesn't block meanwhile
+          expect(title(tester), 'Review send');
+          rpc.onRequest = null;
+          await enterAddress(tester, recipient);
+          blocker.complete();
+          await settle(tester);
+          expect(title(tester), 'Review send');
+          await enterAddress(tester, usdcMint);
+          expect(title(tester), notWallet);
+          await close(tester);
+        }, () => rpc.client);
+      });
+
+      testWidgets('is not blocked by a failed read, which is repeated', (
+        tester,
+      ) async {
+        final rpc = FakeSolanaRpc.usdc();
+        await http.runWithClient(() async {
+          await open(tester, _usdc);
+          await enterAmount(tester, '1');
+          rpc.failingMethods.add('getMultipleAccounts');
+          await enterAddress(tester, usdcMint);
+          expect(title(tester), 'Review send');
+
+          rpc.failingMethods.clear();
+          await tester.pump(const Duration(seconds: 10));
+          await settle(tester);
+          expect(title(tester), notWallet);
+          await close(tester);
+        }, () => rpc.client);
+      });
+    });
+
     for (final scale in [1.0, 2.0, 3.0]) {
       testWidgets('titles fit in a small phone with text x$scale', (
         tester,

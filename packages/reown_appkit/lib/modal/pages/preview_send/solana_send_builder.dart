@@ -21,6 +21,11 @@ class SolanaSendException implements Exception {
   String toString() => message;
 }
 
+/// The recipient isn't an address that can receive the funds.
+class SolanaRecipientException extends SolanaSendException {
+  const SolanaRecipientException(super.message) : super(canRetry: false);
+}
+
 /// A transaction ready to be sent to the wallet.
 class SolanaPreparedSend {
   const SolanaPreparedSend({
@@ -157,16 +162,47 @@ class SolanaSendBuilder {
     if (tokenAddress == null) {
       return BigInt.from((await _accounts([pubkey])).single?.lamports ?? 0);
     }
-    final mint = _parseMint(tokenAddress, chainId);
+    final account = await _tokenAccount(
+      mint: _parseMint(tokenAddress, chainId),
+      owner: pubkey,
+    );
+    return account?.amount ?? BigInt.zero;
+  }
+
+  /// Throws a [SolanaRecipientException] if [recipient] can't receive SOL, or
+  /// the token of [tokenAddress].
+  Future<void> checkRecipient({
+    required String chainId,
+    required String recipient,
+    String? tokenAddress,
+  }) async {
+    final to = _parseAddress(recipient, 'recipient address');
+    _checkRecipient((await _accounts([to])).single);
+    if (tokenAddress == null || Pubkey.isOnCurve(to.toBytes())) return;
+    final account = await _tokenAccount(
+      mint: _parseMint(tokenAddress, chainId),
+      owner: to,
+    );
+    if (account == null) throw _notWallet;
+  }
+
+  /// The associated token account of [owner], or `null` if it doesn't exist.
+  Future<_TokenAccount?> _tokenAccount({
+    required Pubkey mint,
+    required Pubkey owner,
+  }) async {
     final program = _Mint.parse((await _accounts([mint])).single).tokenProgram;
     final account = Pubkey.findAssociatedTokenAddress(
-      pubkey,
+      owner,
       mint,
       tokenProgramId: program,
     ).pubkey;
-    final info = (await _accounts([account])).single;
-    return _TokenAccount.parse(info, program)?.amount ?? BigInt.zero;
+    return _TokenAccount.parse((await _accounts([account])).single, program);
   }
+
+  static const _notWallet = SolanaRecipientException(
+    'The recipient is not a wallet address',
+  );
 
   /// Prepares a SOL transfer. With [isMaxSend], the estimated network cost and
   /// the minimum balance of the sender's account are subtracted from [amount].
@@ -325,10 +361,7 @@ class SolanaSendBuilder {
       if (!Pubkey.isOnCurve(to.toBytes())) {
         // Nobody may be able to move the tokens out of a new account owned by
         // a program address.
-        throw const SolanaSendException(
-          'The recipient is not a wallet address',
-          canRetry: false,
-        );
+        throw _notWallet;
       }
       if (mintInfo.freezesNewAccounts) {
         throw const SolanaSendException(
@@ -459,18 +492,12 @@ class SolanaSendBuilder {
   static void _checkRecipient(AccountInfo? recipient) {
     if (recipient == null) return;
     if (_isTokenProgram(recipient.owner)) {
-      throw const SolanaSendException(
+      throw const SolanaRecipientException(
         'The recipient is a token or a token account. '
         'Use a wallet address instead',
-        canRetry: false,
       );
     }
-    if (recipient.executable) {
-      throw const SolanaSendException(
-        'The recipient is not a wallet address',
-        canRetry: false,
-      );
-    }
+    if (recipient.executable) throw _notWallet;
   }
 
   static bool _isTokenProgram(String owner) =>

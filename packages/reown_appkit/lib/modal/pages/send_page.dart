@@ -61,6 +61,11 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   /// of `null` is the least it can cost, used until the recipient is known.
   final Map<String?, BigInt> _networkCosts = {};
 
+  /// Whether each Solana recipient can receive the token. Without an answer it
+  /// isn't in the map.
+  final Map<String, bool> _recipients = {};
+  final Set<String> _recipientsBeingRead = {};
+
   /// The amount entered by the Max button.
   String? _maxAmount;
   Timer? _refreshTimer;
@@ -123,7 +128,10 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
       final previous = _recipient;
       _sendData = _sendData.copyWith(address: _addressController.text.trim());
       setState(() {});
-      if (_recipient != null && _recipient != previous) _readNetworkCost();
+      if (_recipient != null && _recipient != previous) {
+        _readNetworkCost();
+        _readRecipient();
+      }
     });
 
     _analyticsService.sendEvent(
@@ -150,10 +158,18 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   void _refresh() {
     _readBalance();
     _readNetworkCost();
+    _readRecipient();
   }
 
-  String get _senderAddress =>
-      ModalProvider.of(context).instance.session!.getAddress(_namespace)!;
+  String get _senderAddress => _ownAddress!;
+
+  /// The connected address, or `null` after a disconnection.
+  String? get _ownAddress =>
+      ModalProvider.of(context).instance.session?.getAddress(_namespace);
+
+  /// Only the tokens of Solana can't be sent to the address that has them.
+  bool get _isOwnAddressBlocked =>
+      _isSolana && !_isNative && _recipient == _ownAddress;
 
   /// Reads the current balance. If it can't be read the last one is kept, and
   /// without any the amount isn't compared with it.
@@ -199,19 +215,47 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     return hexToInt(response.result as String);
   }
 
-  Future<BigInt> _solanaBalance() {
+  SolanaSendBuilder get _solanaBuilder {
     final chain = ModalProvider.of(context).instance.selectedChain!;
     final connection = _solanaConnection ??= solana.Connection(
       solana.Cluster.https(Uri.parse(chain.extraRpcUrls.first).authority),
     );
-    return SolanaSendBuilder(
-      connection,
-      rpcTimeout: _requestTimeout,
-    ).getBalance(
-      chainId: _selectedToken.chainId!,
-      owner: _senderAddress,
-      tokenAddress: _isNative ? null : _selectedToken.address ?? '',
-    );
+    return SolanaSendBuilder(connection, rpcTimeout: _requestTimeout);
+  }
+
+  String? get _solanaTokenAddress =>
+      _isNative ? null : _selectedToken.address ?? '';
+
+  Future<BigInt> _solanaBalance() => _solanaBuilder.getBalance(
+    chainId: _selectedToken.chainId!,
+    owner: _senderAddress,
+    tokenAddress: _solanaTokenAddress,
+  );
+
+  /// Reads once whether the Solana recipient can receive the token. After a
+  /// failure it's read again in the next refresh.
+  Future<void> _readRecipient() async {
+    final recipient = _recipient;
+    if (!_isSolana || recipient == null || _isOwnAddressBlocked) return;
+    if (_recipients.containsKey(recipient)) return;
+    if (!_recipientsBeingRead.add(recipient)) return;
+    bool? isValid;
+    try {
+      await _solanaBuilder.checkRecipient(
+        chainId: _selectedToken.chainId!,
+        recipient: recipient,
+        tokenAddress: _solanaTokenAddress,
+      );
+      isValid = true;
+    } on SolanaRecipientException {
+      isValid = false;
+    } catch (_) {
+      // The review screen checks it again
+    }
+    _recipientsBeingRead.remove(recipient);
+    if (!mounted || isValid == null) return;
+    // By recipient, so a late answer never applies to another
+    setState(() => _recipients[recipient] = isValid!);
   }
 
   /// Reads the cost of sending the native token of an EVM network. It doesn't
@@ -318,7 +362,10 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
 
   String? get _addressProblem {
     if ((_sendData.address ?? '').isEmpty) return 'Add address';
-    return _recipient == null ? 'Invalid address' : null;
+    final recipient = _recipient;
+    if (recipient == null) return 'Invalid address';
+    if (_isOwnAddressBlocked) return 'Can\'t send to your own address';
+    return _recipients[recipient] == false ? 'Not a wallet address' : null;
   }
 
   @override
