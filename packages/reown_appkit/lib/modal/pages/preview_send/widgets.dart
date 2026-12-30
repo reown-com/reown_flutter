@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:reown_appkit/modal/models/send_data.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/models/token_balance.dart';
 import 'package:reown_appkit/modal/utils/core_utils.dart';
+import 'package:reown_appkit/modal/utils/display_amount.dart';
 import 'package:reown_appkit/modal/utils/render_utils.dart';
 import 'package:reown_appkit/modal/widgets/avatars/account_avatar.dart';
 import 'package:reown_appkit/modal/widgets/buttons/address_button.dart';
@@ -15,15 +16,13 @@ class SendRow extends StatelessWidget {
   const SendRow({
     required this.sendTokenData,
     required this.sendData,
-    required this.originalSendValue,
-    this.displayAmount,
+    required this.displayAmount,
   });
   final TokenBalance sendTokenData;
   final SendData sendData;
-  final String originalSendValue;
 
-  /// Shown as is instead of [originalSendValue] if provided.
-  final String? displayAmount;
+  /// The amount being sent, already formatted.
+  final String displayAmount;
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +47,7 @@ class SendRow extends StatelessWidget {
                 ),
               ),
               Text(
-                '\$${CoreUtils.formatChainBalance(balanceSend)}',
+                DisplayAmount.fiat(balanceSend),
                 style: themeData.textStyles.paragraph400.copyWith(
                   color: themeColors.foreground100,
                   height: 1.2,
@@ -56,15 +55,23 @@ class SendRow extends StatelessWidget {
               ),
             ],
           ),
-          Expanded(child: SizedBox()),
-          NetworkButton(
-            serviceStatus: appKitModal.status,
-            chainInfo: appKitModal.selectedChain,
-            iconUrl: sendTokenData.iconUrl,
-            title:
-                '${displayAmount ?? CoreUtils.formatStringBalance(originalSendValue, precision: 8)} ${sendTokenData.symbol} ',
-            iconOnRight: true,
-            onTap: () {},
+          const SizedBox.square(dimension: kPadding8),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              // An exact amount can have many decimals
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: NetworkButton(
+                  serviceStatus: appKitModal.status,
+                  chainInfo: appKitModal.selectedChain,
+                  iconUrl: sendTokenData.iconUrl,
+                  title: '$displayAmount ${sendTokenData.symbol} ',
+                  iconOnRight: true,
+                  onTap: () {},
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -167,14 +174,9 @@ class _DetailsRowState extends State<DetailsRow> {
   String _formattedFee() {
     final price = widget.nativeTokenData.price;
     if (_feesInTokens || price == null) {
-      return '${CoreUtils.formatChainBalance(widget.requiredGasInTokens, precision: 8)} ${widget.nativeTokenData.symbol}';
+      return '${DisplayAmount.tokenBalance('${widget.requiredGasInTokens}')} ${widget.nativeTokenData.symbol}';
     }
-    final unformatted = widget.requiredGasInTokens * price;
-    final formatted = unformatted.toStringAsFixed(2);
-    if (double.parse(formatted) < 0.01) {
-      return '< \$0.01';
-    }
-    return '\$$formatted';
+    return DisplayAmount.fiat(widget.requiredGasInTokens * price);
   }
 
   @override

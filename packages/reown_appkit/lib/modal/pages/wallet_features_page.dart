@@ -14,7 +14,7 @@ import 'package:reown_appkit/modal/services/analytics_service/models/analytics_e
 import 'package:reown_appkit/modal/services/blockchain_service/i_blockchain_service.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/models/token_balance.dart';
 import 'package:reown_appkit/modal/services/explorer_service/i_explorer_service.dart';
-import 'package:reown_appkit/modal/utils/core_utils.dart';
+import 'package:reown_appkit/modal/utils/display_amount.dart';
 import 'package:reown_appkit/modal/widgets/buttons/address_button.dart';
 import 'package:reown_appkit/modal/widgets/buttons/network_button.dart';
 import 'package:reown_appkit/modal/widgets/miscellaneous/content_loading.dart';
@@ -168,16 +168,15 @@ class _SmartAccountViewState extends State<_SmartAccountView> {
   }
 
   String get _sumBalance {
-    String? tokenBalance = '0.00';
+    double sum = 0.0;
     if (_tokens.isNotEmpty) {
-      final sum =
+      sum =
           _tokens.map((e) => e.value).reduce((prev, curr) {
             return (prev ?? 0.0) + (curr ?? 0.0);
           }) ??
           0.0;
-      tokenBalance = CoreUtils.formatChainBalance(sum);
     }
-    return tokenBalance;
+    return DisplayAmount.fiat(sum);
   }
 
   @override
@@ -188,6 +187,8 @@ class _SmartAccountViewState extends State<_SmartAccountView> {
     final chainIcon = GetIt.I<IExplorerService>().getChainIcon(
       widget.appKitModal.selectedChain,
     );
+    final sumBalance = _sumBalance;
+    final decimalPoint = sumBalance.lastIndexOf('.');
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: ResponsiveData.maxHeightOf(context),
@@ -206,14 +207,14 @@ class _SmartAccountViewState extends State<_SmartAccountView> {
             text: TextSpan(
               children: [
                 TextSpan(
-                  text: '\$${_sumBalance.split('.').first}',
+                  text: sumBalance.substring(0, decimalPoint),
                   style: themeData.textStyles.large400.copyWith(
                     color: themeColors.foreground100,
                     fontSize: 38.0,
                   ),
                 ),
                 TextSpan(
-                  text: '.${_sumBalance.split('.').last}',
+                  text: sumBalance.substring(decimalPoint),
                   style: themeData.textStyles.large400.copyWith(
                     color: themeColors.foreground200,
                     fontSize: 38.0,
@@ -334,14 +335,14 @@ class _SmartAccountViewState extends State<_SmartAccountView> {
                           titleStyle: themeData.textStyles.paragraph500
                               .copyWith(color: themeColors.foreground100),
                           subtitle:
-                              '${CoreUtils.formatStringBalance(_tokens[index].quantity?.numeric ?? '0.0')} ${_tokens[index].symbol ?? ''}',
+                              '${DisplayAmount.tokenBalance(_tokens[index].quantity?.numeric)} ${_tokens[index].symbol ?? ''}',
                           subtitleStyle: themeData.textStyles.small400.copyWith(
                             color: themeColors.foreground200,
                           ),
                           trailing: Row(
                             children: [
                               Text(
-                                '\$${CoreUtils.formatChainBalance(_tokens[index].value)}',
+                                DisplayAmount.fiat(_tokens[index].value),
                                 style: themeData.textStyles.paragraph500
                                     .copyWith(color: themeColors.foreground100),
                               ),

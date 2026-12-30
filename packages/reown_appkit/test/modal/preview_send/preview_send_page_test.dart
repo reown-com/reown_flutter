@@ -9,16 +9,21 @@ import 'package:logger/logger.dart';
 import 'package:reown_appkit/modal/constants/key_constants.dart';
 import 'package:reown_appkit/modal/models/send_data.dart';
 import 'package:reown_appkit/modal/pages/preview_send/preview_send_page.dart';
+import 'package:reown_appkit/modal/pages/select_token_page.dart';
 import 'package:reown_appkit/modal/pages/send_page.dart';
+import 'package:reown_appkit/modal/pages/wallet_features_page.dart';
 import 'package:reown_appkit/modal/services/analytics_service/i_analytics_service.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/i_blockchain_service.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/models/blockchain_identity.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/models/gas_price.dart';
 import 'package:reown_appkit/modal/services/blockchain_service/models/token_balance.dart';
+import 'package:reown_appkit/modal/services/blockchain_service/models/wallet_activity.dart'
+    show Activity;
 import 'package:reown_appkit/modal/services/explorer_service/i_explorer_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/i_toast_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/models/toast_message.dart';
 import 'package:reown_appkit/modal/widgets/buttons/network_button.dart';
+import 'package:reown_appkit/modal/widgets/lists/activity_item.dart';
 import 'package:reown_appkit/modal/widgets/modal_provider.dart';
 import 'package:reown_appkit/modal/widgets/widget_stack/i_widget_stack.dart';
 import 'package:reown_appkit/reown_appkit.dart' hide Transaction;
@@ -33,6 +38,9 @@ const _evmSender = '0x1111111111111111111111111111111111111111';
 const _evmRecipient = '0x2222222222222222222222222222222222222222';
 
 class _FakeCore extends Fake implements IReownCore {
+  @override
+  String get projectId => '';
+
   @override
   final Logger logger = Logger(level: Level.off);
 }
@@ -171,6 +179,12 @@ class _FakeWidgetStack extends Fake
 class _FakeBlockchain extends Fake implements IBlockChainService {
   int estimates = 0;
 
+  @override
+  Future<List<TokenBalance>> getTokenBalance({
+    required String address,
+    String? caip2Chain,
+  }) async => tokensList!;
+
   /// The last transaction estimated.
   Map<String, dynamic>? estimated;
   BigInt gas = BigInt.from(21000);
@@ -205,12 +219,13 @@ TokenBalance _token(
   String decimals = '6',
   String numeric = '100',
   double price = 1,
+  double? value = 100,
 }) => TokenBalance(
   name: symbol,
   symbol: symbol,
   chainId: chainId,
   address: address,
-  value: 100,
+  value: value,
   price: price,
   quantity: Quantity(decimals: decimals, numeric: numeric),
   iconUrl: '',
@@ -507,7 +522,7 @@ void main() {
           amount: '5',
           networkToken: _token('USDC'),
         );
-        expect(find.text('0.00000500 SOL'), findsOneWidget);
+        expect(find.text('0.000005 SOL'), findsOneWidget);
       },
     );
 
@@ -629,6 +644,7 @@ void main() {
         readU64(requested().single.data, 4),
         BigInt.from(1500000000 - 5000 - 150 * 100 - FakeSolanaRpc.rentFor(0)),
       );
+      expect(find.text('1.49908912 SOL '), findsOneWidget);
     });
 
     testPage(
@@ -649,7 +665,7 @@ void main() {
     ) async {
       // The send page may pass the token itself
       await review(tester, token: _usdc, amount: '5', networkToken: _usdc);
-      expect(find.text('0.00000500 SOL'), findsOneWidget);
+      expect(find.text('0.000005 SOL'), findsOneWidget);
     });
 
     testPage('blocks tokens that can not be sent', FakeSolanaRpc.usdc, (
@@ -933,6 +949,7 @@ void main() {
 
       final page = stack.pushed.single as PreviewSendPage;
       expect(page.sendData.amount, '1.999999');
+      expect(find.text('1.99'), findsOneWidget);
       expect(page.networkTokenData?.symbol, 'SOL');
     });
   });
@@ -989,6 +1006,36 @@ void main() {
       expect(transaction['to'], contract);
       expect(transaction['data'], data);
       expect(transaction['value'], anyOf(isNull, '0x0'));
+      expect(find.text('0.01 USDC '), findsOneWidget);
+      expect(find.text(r'$0.01'), findsOneWidget);
+      await close(tester);
+    });
+
+    for (final (amount, wei, displayed) in [
+      ('1', 1000000000000000000, '1 ETH '),
+      ('0.0002805', 280500000000000, '0.0002805 ETH '),
+      // With max, the gas and its margin are subtracted
+      ('2', 1999976900000000000, '1.9999769 ETH '),
+    ]) {
+      testWidgets('sends and shows $amount ETH', (tester) async {
+        await review(tester, amount: amount);
+        expect(find.text(displayed), findsOneWidget);
+        sendButton(tester).onTap!();
+        await settle(tester);
+        final transaction = modal.requests.single.params.single as Map;
+        expect(BigInt.parse(transaction['value'] as String), BigInt.from(wei));
+        await close(tester);
+      });
+    }
+
+    testWidgets('an amount with many decimals fits', (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 640)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await review(tester, amount: '0.123456789012345');
+      expect(tester.takeException(), isNull);
+      expect(find.text('0.123456789012345 ETH '), findsOneWidget);
       await close(tester);
     });
 
@@ -1110,6 +1157,126 @@ void main() {
       expect(stack.poppedUntil, [KeyConstants.walletFeaturesPage]);
       expect(canSend(tester), isFalse);
       await close(tester);
+    });
+  });
+
+  group('Displayed amounts', () {
+    setUp(() {
+      blockchain.tokensList = [
+        _token(
+          'USDC',
+          chainId: _evmChainId,
+          numeric: '30384.000000',
+          value: 30384,
+        ),
+        _token(
+          'ETH',
+          chainId: _evmChainId,
+          numeric: '0.000280591234567890',
+          value: 0.716,
+        ),
+        _token('DUST', chainId: _evmChainId, numeric: '0.004', value: 0.004),
+        _token('NEW', chainId: _evmChainId, numeric: '1.189', value: null),
+      ];
+    });
+
+    void expectTokens() {
+      for (final text in [
+        '30,384 USDC',
+        r'$30,384.00',
+        '0.0002805 ETH',
+        r'$0.72',
+        '0.004 DUST',
+        r'<$0.01',
+        '1.18 NEW',
+        r'$_.__',
+      ]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+    }
+
+    /// The total is the only text with the size of a title.
+    List<String?> total(WidgetTester tester) => tester
+        .widgetList<RichText>(find.byType(RichText))
+        .map((widget) => (widget.text as TextSpan).children)
+        .nonNulls
+        .where((spans) => spans.first.style?.fontSize == 38.0)
+        .single
+        .map((span) => (span as TextSpan).text)
+        .toList();
+
+    testWidgets('in the wallet', (tester) async {
+      await pumpPage(tester, const WalletFeaturesPage(), _evmChainId);
+      await settle(tester);
+      expectTokens();
+      expect(total(tester), [r'$30,384', '.72']);
+    });
+
+    for (final (value, integer, decimals) in [
+      (30.384, r'$30', '.38'),
+      (0.0, r'$0', '.00'),
+      (0.004, r'<$0', '.01'),
+    ]) {
+      testWidgets('in the wallet total of $value', (tester) async {
+        blockchain.tokensList = [
+          _token('USDC', chainId: _evmChainId, value: value),
+        ];
+        await pumpPage(tester, const WalletFeaturesPage(), _evmChainId);
+        await settle(tester);
+        expect(total(tester), [integer, decimals]);
+      });
+    }
+
+    testWidgets('in the list of tokens', (tester) async {
+      await pumpPage(tester, const SelectTokenPage(), _evmChainId);
+      await settle(tester);
+      expectTokens();
+    });
+
+    testWidgets('in the activity', (tester) async {
+      final activity = Activity.fromJson({
+        'metadata': {
+          'operationType': 'trade',
+          'minedAt': '2026-01-01T00:00:00Z',
+          'status': 'confirmed',
+        },
+        'transfers': [
+          {
+            'fungible_info': {'symbol': 'USDC'},
+            'quantity': {'numeric': '30384.000000'},
+          },
+          {
+            'fungible_info': {'symbol': 'ETH'},
+            'quantity': {'numeric': '0.000280591234567890'},
+          },
+        ],
+      });
+      await pumpPage(tester, ActivityListItem(activity: activity), _evmChainId);
+      expect(find.text('30,384 USDC → 0.0002805 ETH'), findsOneWidget);
+    });
+
+    testWidgets('in the send page, where max is the exact balance', (
+      tester,
+    ) async {
+      const balance = '30384.123456';
+      blockchain.selectedSendToken = _token(
+        'USDC',
+        chainId: _evmChainId,
+        address: '$_evmChainId:$_evmRecipient',
+        numeric: balance,
+      );
+      await pumpPage(tester, const SendPage(), _evmChainId);
+      expect(find.text('30,384.12'), findsOneWidget);
+      expect(find.text(r'$0.00'), findsOneWidget);
+
+      await tester.tap(find.text(' Max '));
+      await tester.enterText(find.byType(TextFormField).last, _evmRecipient);
+      await settle(tester);
+      expect(find.text(balance), findsOneWidget);
+      expect(find.text(r'$30,384.12'), findsOneWidget);
+      await tester.tap(find.byType(PrimaryButton));
+      final page = stack.pushed.single as PreviewSendPage;
+      expect(page.sendData.amount, balance);
     });
   });
 }
