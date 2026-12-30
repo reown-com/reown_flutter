@@ -10,7 +10,11 @@ import 'package:reown_walletkit/reown_walletkit.dart';
 import 'package:reown_walletkit_wallet/dependencies/bottom_sheet/bottom_sheet_listener.dart';
 import 'package:reown_walletkit_wallet/dependencies/bottom_sheet/bottom_sheet_service.dart';
 import 'package:reown_walletkit_wallet/dependencies/bottom_sheet/i_bottom_sheet_service.dart';
+import 'package:reown_walletkit_wallet/dependencies/chain_services/kadena_service.dart';
 import 'package:reown_walletkit_wallet/dependencies/i_walletkit_service.dart';
+import 'package:reown_walletkit_wallet/dependencies/key_service/chain_key.dart';
+import 'package:reown_walletkit_wallet/dependencies/key_service/i_key_service.dart';
+import 'package:reown_walletkit_wallet/models/chain_data.dart';
 import 'package:reown_walletkit_wallet/utils/methods_utils.dart';
 import 'package:reown_walletkit_wallet/utils/test_ids.dart';
 import 'package:reown_walletkit_wallet/widgets/wc_connection_request/verify_section.dart';
@@ -45,6 +49,19 @@ class _FakeWalletKit extends Fake implements ReownWalletKit {
   final ISessions sessions = _FakeSessions();
 
   @override
+  final Event<SessionRequestEvent> onSessionRequest = Event();
+
+  @override
+  void registerEventEmitter({required String chainId, required String event}) {}
+
+  @override
+  void registerRequestHandler({
+    required String chainId,
+    required String method,
+    dynamic Function(String, dynamic)? handler,
+  }) {}
+
+  @override
   Future<void> respondSessionRequest({
     required String topic,
     required JsonRpcResponse response,
@@ -69,6 +86,22 @@ class _FakeWalletKitService extends Fake implements IWalletKitService {
 
   @override
   final ReownWalletKit walletKit;
+}
+
+class _FakeKeyService extends Fake implements IKeyService {
+  // Public test vector from kadena_dart_sdk's own tests.
+  @override
+  List<ChainKey> getKeysForChain(String value) => [
+        ChainKey(
+          chains: [value],
+          privateKey:
+              '30eace3480165c443d206511d191d0fb60f5a86f8da5592e4f35e06ffef4bb49',
+          publicKey:
+              '049bce6f327763d0da82e20cd61972cd98f2737eb29de5bea6afd08370b1fce2',
+          address: '',
+          namespace: 'kadena',
+        ),
+      ];
 }
 
 SessionRequest _request(int id, dynamic params, {String topic = _topic}) =>
@@ -373,6 +406,51 @@ void main() {
       expect(walletKit.responses.last.error?.code, 5000);
       await finish(tester);
     });
+  });
+
+  group('kadena_sign_v1', () {
+    setUp(() => GetIt.I.registerSingleton<IKeyService>(_FakeKeyService()));
+    tearDown(() => GetIt.I.unregister<IKeyService>());
+
+    for (final approve in [true, false]) {
+      testWidgets(approve ? 'signs when approved' : 'does not sign a rejection',
+          (tester) async {
+        await pumpWallet(tester);
+        final params = <String, dynamic>{
+          'code': '(+ 1 2)',
+          'sender': 'k:sender',
+          'networkId': 'testnet04',
+          'chainId': '1',
+        };
+        walletKit.pendingRequests.items.add(_request(1, params));
+        final service = KadenaService(
+          chainSupported: ChainsDataList.kadenaChains.last,
+        );
+        unawaited(service.kadenaSignV1(_topic, params));
+        await settle(tester);
+
+        await tester.tap(approve ? _approve : _reject);
+        await settle(tester);
+        expect(_loaderIn(approve ? _approve : _reject), findsOneWidget);
+
+        final response = walletKit.responses.single;
+        if (approve) {
+          expect(response.error, isNull);
+          expect(response.result, isNotNull);
+        } else {
+          expect(response.result, isNull);
+          expect(
+            response.error?.code,
+            Errors.getSdkError(Errors.USER_REJECTED).code,
+          );
+        }
+
+        walletKit.relay.complete();
+        await settle(tester);
+        expect(_approve, findsNothing);
+        await finish(tester);
+      });
+    }
   });
 
   group('pendingRequest', () {

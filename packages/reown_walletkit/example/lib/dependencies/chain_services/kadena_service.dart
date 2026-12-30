@@ -147,8 +147,8 @@ class KadenaService {
         ),
       );
 
-      // If the user approved, sign the request
-      if ((approved ?? []).isNotEmpty) {
+      // One payload, one decision: a rejection comes as [false] (or null)
+      if (approved != null && approved.isNotEmpty && approved.first) {
         final signature = kadenaClient.sign(
           payload: payload,
           keyPair: KadenaSignKeyPair(
