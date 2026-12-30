@@ -56,6 +56,7 @@ class SolanaService {
         chainId: pRequest.chainId,
         address: address,
         transportType: pRequest.transportType.name,
+        verifyContext: pRequest.verifyContext,
         requester: requester,
       )) {
         final signature = await signMessage(message);
@@ -109,6 +110,7 @@ class SolanaService {
         chainId: pRequest.chainId,
         address: address,
         transportType: pRequest.transportType.name,
+        verifyContext: pRequest.verifyContext,
         requester: requester,
       )) {
         // Build a base64-encoded VersionedTransaction for yttrium. Branch 1
@@ -194,6 +196,7 @@ class SolanaService {
         chainId: pRequest.chainId,
         address: address,
         transportType: pRequest.transportType.name,
+        verifyContext: pRequest.verifyContext,
         requester: requester,
       )) {
         if (params.containsKey('transactions')) {

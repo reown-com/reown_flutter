@@ -9,6 +9,7 @@ import 'package:reown_walletkit_wallet/utils/test_ids.dart';
 import 'package:reown_walletkit_wallet/widgets/custom_button.dart';
 import 'package:reown_walletkit_wallet/widgets/shared/app_icon_widget.dart';
 import 'package:reown_walletkit_wallet/widgets/shared/request_info_row.dart';
+import 'package:reown_walletkit_wallet/widgets/wc_connection_request/verify_section.dart';
 import 'package:reown_walletkit_wallet/widgets/wc_request_modal/request_sheet_controller.dart';
 
 /// Multi-step signing modal for Kadena requests.
@@ -25,11 +26,13 @@ class KadenaRequestWidget extends StatefulWidget {
     super.key,
     required this.controller,
     this.requester,
+    this.verifyContext,
     required this.payloads,
   });
 
   final RequestSheetController<List<bool>> controller;
   final ConnectionMetadata? requester;
+  final VerifyContext? verifyContext;
   final List<PactCommandPayload> payloads;
 
   @override
@@ -97,6 +100,11 @@ class _KadenaRequestWidgetState extends State<KadenaRequestWidget> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                VerifySection(
+                  verifyContext: widget.verifyContext,
+                  declaredUrl: metadata?.url,
+                ),
+                const SizedBox(height: AppSpacing.s2),
                 RequestInfoRow(
                   label: 'Pact Command',
                   value: jsonEncode(payload),

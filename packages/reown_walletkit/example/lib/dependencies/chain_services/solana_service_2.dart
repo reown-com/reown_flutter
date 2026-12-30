@@ -60,6 +60,7 @@ class SolanaService2 {
         chainId: pRequest.chainId,
         address: keyPair.pubkey.toBase58(),
         transportType: pRequest.transportType.name,
+        verifyContext: pRequest.verifyContext,
         requester: requester,
       )) {
         final signature = await signMessage(message);
@@ -111,6 +112,7 @@ class SolanaService2 {
         chainId: pRequest.chainId,
         address: keyPair.pubkey.toBase58(),
         transportType: pRequest.transportType.name,
+        verifyContext: pRequest.verifyContext,
         requester: requester,
       )) {
         // Sign the transaction.
@@ -191,6 +193,7 @@ class SolanaService2 {
         chainId: pRequest.chainId,
         address: keyPair.pubkey.toBase58(),
         transportType: pRequest.transportType.name,
+        verifyContext: pRequest.verifyContext,
         requester: requester,
       )) {
         if (params.containsKey('transactions')) {

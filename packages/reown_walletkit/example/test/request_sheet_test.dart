@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
+import 'package:kadena_dart_sdk/kadena_dart_sdk.dart';
 // Not exported by reown_walletkit.
 // ignore: depend_on_referenced_packages
 import 'package:reown_core/store/i_generic_store.dart';
@@ -11,6 +13,8 @@ import 'package:reown_walletkit_wallet/dependencies/bottom_sheet/bottom_sheet_li
 import 'package:reown_walletkit_wallet/dependencies/bottom_sheet/bottom_sheet_service.dart';
 import 'package:reown_walletkit_wallet/dependencies/bottom_sheet/i_bottom_sheet_service.dart';
 import 'package:reown_walletkit_wallet/dependencies/chain_services/kadena_service.dart';
+import 'package:reown_walletkit_wallet/dependencies/chain_services/solana_service.dart';
+import 'package:reown_walletkit_wallet/dependencies/chain_services/solana_service_2.dart';
 import 'package:reown_walletkit_wallet/dependencies/i_walletkit_service.dart';
 import 'package:reown_walletkit_wallet/dependencies/key_service/chain_key.dart';
 import 'package:reown_walletkit_wallet/dependencies/key_service/i_key_service.dart';
@@ -19,6 +23,7 @@ import 'package:reown_walletkit_wallet/utils/methods_utils.dart';
 import 'package:reown_walletkit_wallet/utils/test_ids.dart';
 import 'package:reown_walletkit_wallet/widgets/wc_connection_request/verify_section.dart';
 import 'package:reown_walletkit_wallet/widgets/wc_request_modal/wc_request_modal.dart';
+import 'package:solana_web3/solana_web3.dart' as solana;
 import 'package:toastification/toastification.dart';
 
 const _topic = 'topic';
@@ -30,9 +35,29 @@ class _FakeStore<T> extends Fake implements IGenericStore<T> {
   List<T> getAll() => List.of(items);
 }
 
+const _peer = ConnectionMetadata(
+  publicKey: '',
+  metadata: PairingMetadata(
+    name: 'Test dapp',
+    description: '',
+    url: 'https://dapp.example.com/app',
+    icons: [],
+  ),
+);
+
 class _FakeSessions extends Fake implements ISessions {
   @override
-  SessionData? get(String key) => null;
+  SessionData? get(String key) => SessionData(
+        topic: key,
+        pairingTopic: '',
+        relay: Relay('irn'),
+        expiry: 0,
+        acknowledged: true,
+        controller: '',
+        namespaces: const {},
+        self: _peer,
+        peer: _peer,
+      );
 }
 
 class _FakeWalletKit extends Fake implements ReownWalletKit {
@@ -89,13 +114,14 @@ class _FakeWalletKitService extends Fake implements IWalletKitService {
 }
 
 class _FakeKeyService extends Fake implements IKeyService {
-  // Public test vector from kadena_dart_sdk's own tests.
+  // A throwaway Solana key, or a public test vector from kadena_dart_sdk.
   @override
   List<ChainKey> getKeysForChain(String value) => [
         ChainKey(
           chains: [value],
-          privateKey:
-              '30eace3480165c443d206511d191d0fb60f5a86f8da5592e4f35e06ffef4bb49',
+          privateKey: value.startsWith('solana')
+              ? base58.encode(solana.Keypair.generateSync().seckey)
+              : '30eace3480165c443d206511d191d0fb60f5a86f8da5592e4f35e06ffef4bb49',
           publicKey:
               '049bce6f327763d0da82e20cd61972cd98f2737eb29de5bea6afd08370b1fce2',
           address: '',
@@ -132,15 +158,7 @@ Future<void> _handle(int id, {String message = 'hello'}) async {
     method: 'personal_sign',
     transportType: 'relay',
     verifyContext: _context(''),
-    requester: const ConnectionMetadata(
-      publicKey: '',
-      metadata: PairingMetadata(
-        name: 'Test dapp',
-        description: '',
-        url: 'https://dapp.example.com/app',
-        icons: [],
-      ),
-    ),
+    requester: _peer,
   );
   await MethodsUtils.respond(
     _topic,
@@ -453,6 +471,91 @@ void main() {
     }
   });
 
+  group('chain service sheets show the dapp domain', () {
+    setUp(() => GetIt.I.registerSingleton<IKeyService>(_FakeKeyService()));
+    tearDown(() => GetIt.I.unregister<IKeyService>());
+
+    final solanaChain = ChainsDataList.solanaChains.first;
+    final kadenaChain = ChainsDataList.kadenaChains.last;
+    final signParams = <String, dynamic>{
+      'code': '(+ 1 2)',
+      'sender': 'k:sender',
+      'networkId': 'testnet04',
+      'chainId': '1',
+    };
+    final command = SigningApi().constructPactCommandPayload(
+      request: SigningApi().parseSignRequest(request: signParams),
+      signingPubKey: 'abc',
+    );
+    // Handlers are only looked up here: services need GetIt to be ready.
+    final cases = <String,
+        (
+      Map<String, dynamic Function(String, dynamic)> Function(),
+      Map<String, dynamic>,
+    )>{
+      for (final (name, handlers) in [
+        (
+          'solana',
+          () => SolanaService(chainSupported: solanaChain).solanaRequestHandlers
+        ),
+        (
+          'solana 2',
+          () =>
+              SolanaService2(chainSupported: solanaChain).solanaRequestHandlers
+        ),
+      ]) ...{
+        '$name/solana_signMessage': (handlers, {'message': 'Cn8eVZg'}),
+        '$name/solana_signTransaction': (handlers, {'transaction': ''}),
+        '$name/solana_signAllTransactions': (
+          handlers,
+          {'transactions': <String>[]}
+        ),
+      },
+      'kadena/kadena_sign_v1': (
+        () => KadenaService(chainSupported: kadenaChain).kadenaRequestHandlers,
+        signParams,
+      ),
+      'kadena/kadena_quicksign_v1': (
+        () => KadenaService(chainSupported: kadenaChain).kadenaRequestHandlers,
+        {
+          'commandSigDatas': [
+            {'cmd': jsonEncode(command), 'sigs': <dynamic>[]},
+          ],
+        },
+      ),
+    };
+
+    for (final MapEntry(key: name, value: (handlers, params))
+        in cases.entries) {
+      for (final (origin, validation, domain, badge) in [
+        ('', Validation.UNKNOWN, 'dapp.example.com', 'Unverified'),
+        // Only the request's own context has this one.
+        ('https://attested.com', Validation.VALID, 'attested.com', 'Verified'),
+      ]) {
+        testWidgets('$name: $badge', (tester) async {
+          await pumpWallet(tester);
+          walletKit.pendingRequests.items.add(
+            _request(1, params).copyWith(
+              verifyContext: _context(origin, validation),
+            ),
+          );
+          unawaited(
+            handlers()[name.split('/').last]!(_topic, params) as Future<void>,
+          );
+          await settle(tester);
+
+          expect(find.text(domain), findsOneWidget);
+          expect(find.text(badge), findsOneWidget);
+
+          await tester.tap(_close);
+          walletKit.relay.complete();
+          await settle(tester);
+          await finish(tester);
+        });
+      }
+    }
+  });
+
   group('pendingRequest', () {
     test('finds the request of the handler, not the last one', () {
       final params = ['0x1', '0xabc'];
@@ -477,7 +580,7 @@ void main() {
   group('VerifySection', () {
     Future<void> pumpSection(
       WidgetTester tester,
-      VerifyContext context,
+      VerifyContext? context,
       String declaredUrl,
     ) =>
         tester.pumpWidget(
@@ -495,6 +598,14 @@ void main() {
       tester,
     ) async {
       await pumpSection(tester, _context(''), 'https://www.dapp.com/app?x=1');
+      expect(find.text('dapp.com'), findsOneWidget);
+      expect(find.text('Unverified'), findsOneWidget);
+    });
+
+    testWidgets('shows the declared domain as unverified without a context', (
+      tester,
+    ) async {
+      await pumpSection(tester, null, 'https://dapp.com');
       expect(find.text('dapp.com'), findsOneWidget);
       expect(find.text('Unverified'), findsOneWidget);
     });

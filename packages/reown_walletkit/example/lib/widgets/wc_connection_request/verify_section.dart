@@ -28,11 +28,14 @@ class VerifySection extends StatelessWidget {
     return cleaned;
   }
 
+  /// Without a context nothing was attested, same as an unknown validation.
+  Validation get _validation => verifyContext?.validation ?? Validation.UNKNOWN;
+
   String get _domain {
-    final origin = verifyContext!.origin;
+    final origin = verifyContext?.origin ?? '';
     if (origin.isNotEmpty) return _cleanUrl(origin);
     // Never put a self-declared domain next to a "Verified" badge.
-    if (verifyContext!.validation.valid) return '';
+    if (_validation.valid) return '';
 
     final declared = declaredUrl?.trim() ?? '';
     // Host only: a path or user info could be made to look like a domain.
@@ -43,10 +46,8 @@ class VerifySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (verifyContext == null) return const SizedBox.shrink();
-
     final colors = context.colors;
-    final validation = verifyContext!.validation;
+    final validation = _validation;
 
     return ExpandableSection(
       headerHeight: 68.0,

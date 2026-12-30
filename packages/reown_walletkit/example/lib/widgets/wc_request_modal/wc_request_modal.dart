@@ -94,8 +94,7 @@ class WCRequestModal extends StatelessWidget {
                   verifyContext: verifyContext,
                   declaredUrl: metadata?.url,
                 ),
-                if (verifyContext != null)
-                  const SizedBox(height: AppSpacing.s2),
+                const SizedBox(height: AppSpacing.s2),
                 ...summaryRows.map(
                   (row) => Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.s2),

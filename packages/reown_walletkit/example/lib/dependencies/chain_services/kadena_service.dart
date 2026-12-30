@@ -143,6 +143,7 @@ class KadenaService {
         builder: (controller) => KadenaRequestWidget(
           controller: controller,
           requester: requester,
+          verifyContext: pRequest.verifyContext,
           payloads: [payload],
         ),
       );
@@ -199,6 +200,7 @@ class KadenaService {
         builder: (controller) => KadenaRequestWidget(
           controller: controller,
           requester: requester,
+          verifyContext: pRequest.verifyContext,
           payloads: [
             ...(quicksignRequest.commandSigDatas
                 .map((e) => PactCommandPayload.fromJson(jsonDecode(e.cmd)))
