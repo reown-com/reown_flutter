@@ -92,6 +92,7 @@ void main() {
   const launcherChannel = MethodChannel('plugins.flutter.io/url_launcher');
 
   final openedLinks = <String>[];
+  bool canOpenLinks = true;
   final clients = <_Client>[];
 
   /// Starts a client without a relay. With [previous] it starts from what that
@@ -224,7 +225,9 @@ void main() {
 
   setUp(() {
     openedLinks.clear();
+    canOpenLinks = true;
     messenger.setMockMethodCallHandler(launcherChannel, (call) async {
+      if (!canOpenLinks) return false;
       if (call.method == 'launch') openedLinks.add(call.arguments['url']);
       return true;
     });
@@ -422,6 +425,34 @@ void main() {
       },
     );
 
+    test('if the link of the answer cannot be opened the error goes through '
+        'the relay and the envelope works again', () async {
+      final wallet = await startWallet();
+      int handled = 0;
+      wallet.sign.registerRequestHandler(
+        chainId: _chainId,
+        method: 'personal_sign',
+        handler: (_, __) async {
+          handled++;
+          await answer(wallet, 1);
+        },
+      );
+      final link = await requestLink(wallet, 1);
+
+      canOpenLinks = false;
+      await receiveByLink(wallet, link);
+      expect(handled, 1);
+      final sent = await wallet.publishedPayloads();
+      expect(sent.single['id'], 1);
+      expect(sent.single['error'], isNotNull);
+
+      canOpenLinks = true;
+      await receiveByLink(wallet, link);
+      expect(handled, 2);
+      expect(payloadFromLink(openedLinks.single)['result'], '0xsignature');
+      expect(wallet.sign.getPendingSessionRequests(), isEmpty);
+    });
+
     test('a link request answered after it expired is rejected once through '
         'the link', () async {
       final wallet = await startWallet();
@@ -575,6 +606,39 @@ void main() {
       expect(dapp.relay.published, isEmpty);
       expect(wallet.relay.published, isEmpty);
     });
+
+    for (final approved in [true, false]) {
+      test(
+        'if the link of the ${approved ? 'approval' : 'rejection'} cannot be '
+        'opened the request can be answered again',
+        () async {
+          final dapp = await startClient(metadata: _dappMetadata);
+          final wallet = await startClient();
+          final (response, requests) = await authenticate(dapp, wallet);
+          Future<void> respond() => approved
+              ? approve(wallet, requests.last)
+              : wallet.sign.rejectSessionAuthenticate(
+                  id: requests.last.id,
+                  reason: const ReownSignError(code: 5000, message: 'rejected'),
+                );
+          openedLinks.clear();
+
+          canOpenLinks = false;
+          await expectLater(respond(), throwsA(isA<ReownCoreError>()));
+          await pumpEventQueue();
+          expect(wallet.sign.sessions.getAll(), isEmpty);
+          expect(wallet.sign.getPendingSessionAuthRequests(), hasLength(1));
+
+          canOpenLinks = true;
+          await receiveByLink(wallet, '${response.uri}');
+          expect(requests, hasLength(2));
+          await respond();
+          expect(openedLinks, hasLength(1));
+          expect(wallet.sign.sessions.getAll(), hasLength(approved ? 1 : 0));
+          expect(wallet.sign.getPendingSessionAuthRequests(), isEmpty);
+        },
+      );
+    }
 
     test('a request that arrived through the relay is answered through the '
         'relay', () async {

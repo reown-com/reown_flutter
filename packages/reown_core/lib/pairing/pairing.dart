@@ -564,12 +564,11 @@ class Pairing implements IPairing {
     String? appLink,
     TVFData? tvf,
   }) async {
-    _linkModeRequests.remove(id)?.complete();
-
     final payload = JsonRpcUtils.formatJsonRpcResponse<dynamic>(id, result);
     final resultId = payload['id'] as int;
 
     final isLinkMode = (appLink ?? '').isNotEmpty;
+    if (!isLinkMode) _linkModeRequests.remove(id)?.complete();
 
     final String? message = await core.crypto.encode(
       topic,
@@ -589,7 +588,7 @@ class Pairing implements IPairing {
         topic,
         message,
       );
-      await ReownCoreUtils.openURL(redirectURL);
+      await _openResponseLink(id, redirectURL);
       // Send Event through Events SDK
       core.events.recordEvent(
         LinkModeResponseEvent(
@@ -708,8 +707,6 @@ class Pairing implements IPairing {
     String? appLink,
     TVFData? tvf,
   }) async {
-    _linkModeRequests.remove(id)?.complete();
-
     final Map<String, dynamic> payload = JsonRpcUtils.formatJsonRpcError(
       id,
       error,
@@ -717,6 +714,7 @@ class Pairing implements IPairing {
     final resultId = payload['id'] as int;
 
     final isLinkMode = (appLink ?? '').isNotEmpty;
+    if (!isLinkMode) _linkModeRequests.remove(id)?.complete();
 
     final String? message = await core.crypto.encode(
       topic,
@@ -736,7 +734,7 @@ class Pairing implements IPairing {
         topic,
         message,
       );
-      await ReownCoreUtils.openURL(redirectURL);
+      await _openResponseLink(id, redirectURL);
       // Send Event through Events SDK
       core.events.recordEvent(
         LinkModeResponseEvent(
@@ -889,6 +887,18 @@ class Pairing implements IPairing {
   /// Link mode requests being handled, by id. Completed when they are answered.
   final Map<int, Completer<void>> _linkModeRequests = {};
 
+  /// Opens the link with the response of the request [id]. If it can't be
+  /// opened there is no answer, so the link of the request keeps working.
+  Future<void> _openResponseLink(int id, String url) async {
+    try {
+      await ReownCoreUtils.openURL(url);
+      _linkModeRequests.remove(id)?.complete();
+    } on ReownCoreError catch (e) {
+      _linkModeRequests.remove(id)?.completeError(e);
+      rethrow;
+    }
+  }
+
   /// Returns whether the message could be processed. In link mode it completes
   /// once the request is handled.
   Future<bool> _processEvent(
@@ -984,6 +994,10 @@ class Pairing implements IPairing {
         // counts as processed as soon as it's answered.
         try {
           await Future.any([Future.value(handled), answered.future]);
+        } on ReownCoreError catch (e) {
+          // The peer's link could not be opened
+          core.logger.e('[$runtimeType] ${request.method} not answered: $e');
+          return false;
         } finally {
           _linkModeRequests.remove(request.id);
         }

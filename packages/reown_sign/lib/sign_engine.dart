@@ -1381,7 +1381,9 @@ class ReownSign implements IReownSign {
   }
 
   /// Sends the [error] of a request that the engine rejects itself, through
-  /// the channel the request arrived on.
+  /// the channel the request arrived on. If the dapp's link can't be opened it
+  /// tries the relay, and the request's link keeps working: the dapp may not be
+  /// listening to the relay.
   Future<void> _rejectSessionRequest(
     String topic,
     JsonRpcRequest payload,
@@ -1395,21 +1397,24 @@ class ReownSign implements IReownSign {
       return;
     }
 
+    final appLink = _getResponseAppLink(
+      sessions.get(topic)?.peer.metadata,
+      transportType,
+    );
+    Future<void> send({String? appLink}) => core.pairing.sendError(
+      payload.id,
+      topic,
+      payload.method,
+      error,
+      appLink: appLink,
+      tvf: tvf,
+    );
+
     try {
-      await core.pairing.sendError(
-        payload.id,
-        topic,
-        payload.method,
-        error,
-        appLink: _getResponseAppLink(
-          sessions.get(topic)?.peer.metadata,
-          transportType,
-        ),
-        tvf: tvf,
-      );
+      await send(appLink: appLink);
     } on ReownCoreError catch (e, s) {
-      // The dapp's link could not be opened
       core.logger.e('[$runtimeType] _rejectSessionRequest: $e', stackTrace: s);
+      if (appLink != null) await send();
     }
   }
 
@@ -2554,8 +2559,13 @@ class ReownSign implements IReownSign {
       );
     }
 
-    await sessionAuthRequests.delete(id.toString());
-    _linkAuthRequests.remove(id)?.complete();
+    final appLink = _getResponseAppLink(
+      pendingRequest.requester.metadata,
+      pendingRequest.transportType,
+    );
+    if (appLink == null) {
+      await sessionAuthRequests.delete(id.toString());
+    }
     await core.pairing.activate(topic: pendingRequest.pairingTopic);
 
     final result = WcSessionAuthRequestResult(
@@ -2565,17 +2575,29 @@ class ReownSign implements IReownSign {
         metadata: metadata,
       ),
     );
-    await core.pairing.sendResult(
-      id,
-      responseTopic,
-      MethodConstants.WC_SESSION_AUTHENTICATE,
-      result.toJson(),
-      encodeOptions: encodeOpts,
-      appLink: _getResponseAppLink(
-        pendingRequest.requester.metadata,
-        pendingRequest.transportType,
-      ),
-    );
+    try {
+      await core.pairing.sendResult(
+        id,
+        responseTopic,
+        MethodConstants.WC_SESSION_AUTHENTICATE,
+        result.toJson(),
+        encodeOptions: encodeOpts,
+        appLink: appLink,
+      );
+    } on ReownCoreError {
+      // The dapp's link could not be opened, so it doesn't know this session.
+      // The request stays pending, and its link works again.
+      await sessions.delete(sessionTopic);
+      await core.crypto.deleteKeyPair(senderPublicKey);
+      await core.crypto.deleteSymKey(sessionTopic);
+      _linkAuthRequests.remove(id)?.complete();
+      rethrow;
+    }
+
+    if (appLink != null) {
+      await sessionAuthRequests.delete(id.toString());
+    }
+    _linkAuthRequests.remove(id)?.complete();
 
     return ApproveResponse(topic: sessionTopic, session: session);
   }
@@ -2615,18 +2637,25 @@ class ReownSign implements IReownSign {
 
     final method = MethodConstants.WC_SESSION_AUTHENTICATE;
     final rpcOpts = MethodConstants.RPC_OPTS[method];
-    await core.pairing.sendError(
-      id,
-      responseTopic,
-      method,
-      JsonRpcError(code: reason.code, message: reason.message),
-      encodeOptions: encodeOpts,
-      rpcOptions: rpcOpts?['reject'],
-      appLink: _getResponseAppLink(
-        pendingRequest.requester.metadata,
-        pendingRequest.transportType,
-      ),
-    );
+    try {
+      await core.pairing.sendError(
+        id,
+        responseTopic,
+        method,
+        JsonRpcError(code: reason.code, message: reason.message),
+        encodeOptions: encodeOpts,
+        rpcOptions: rpcOpts?['reject'],
+        appLink: _getResponseAppLink(
+          pendingRequest.requester.metadata,
+          pendingRequest.transportType,
+        ),
+      );
+    } on ReownCoreError {
+      // The dapp's link could not be opened: the request stays pending, and
+      // its link works again.
+      _linkAuthRequests.remove(id)?.complete();
+      rethrow;
+    }
 
     await sessionAuthRequests.delete(id.toString());
     _linkAuthRequests.remove(id)?.complete();

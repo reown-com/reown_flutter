@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/mockito.dart';
 import 'package:reown_core/pairing/utils/json_rpc_utils.dart';
@@ -197,6 +198,37 @@ void main() {
         throwsStateError,
       );
       fail = false;
+      await core.relayClient.handleLinkModeMessage(_topic, message);
+      await core.relayClient.handleLinkModeMessage(_topic, message);
+
+      expect(received, [1, 1]);
+    });
+
+    test('a request whose answer could not open the link can arrive '
+        'again', () async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('plugins.flutter.io/url_launcher');
+      bool canOpen = false;
+      messenger.setMockMethodCallHandler(channel, (_) async => canOpen);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final core = await startCore();
+      final received = handleRequests(
+        core,
+        (request) => core.pairing.sendResult(
+          request.id,
+          _topic,
+          _method,
+          'ok',
+          appLink: 'https://example.com/dapp',
+        ),
+      );
+      final message = await requestEnvelope(core);
+
+      await core.relayClient.handleLinkModeMessage(_topic, message);
+      expect(received, [1]);
+      canOpen = true;
       await core.relayClient.handleLinkModeMessage(_topic, message);
       await core.relayClient.handleLinkModeMessage(_topic, message);
 
