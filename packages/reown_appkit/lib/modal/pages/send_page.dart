@@ -8,6 +8,7 @@ import 'package:get_it/get_it.dart';
 
 import 'package:reown_appkit/modal/constants/key_constants.dart';
 import 'package:reown_appkit/modal/models/send_data.dart';
+import 'package:reown_appkit/modal/pages/preview_send/preview_send_evm.dart';
 import 'package:reown_appkit/modal/pages/preview_send/preview_send_page.dart';
 import 'package:reown_appkit/modal/pages/preview_send/solana_send_builder.dart';
 import 'package:reown_appkit/modal/pages/select_token_page.dart';
@@ -59,7 +60,8 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   BigInt? _balance;
 
   /// Cost of sending the native token to each recipient, in base units. The one
-  /// of `null` is the least it can cost, used until the recipient is known.
+  /// of `null` is the least it can cost, used until the recipient is known. On
+  /// Solana it's the only one, and includes the minimum balance of the sender.
   final Map<String?, BigInt> _networkCosts = {};
 
   /// Whether the balance and the network cost are being read for the first time.
@@ -70,7 +72,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   final Map<String, bool?> _recipients = {};
   final Set<String> _recipientsBeingRead = {};
 
-  /// The amount entered by the Max button.
+  /// The amount entered by the Max button, until the user changes it.
   String? _maxAmount;
   Timer? _refreshTimer;
   solana.Connection? _solanaConnection;
@@ -126,6 +128,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
 
     _amountController.addListener(() {
       _sendData = _sendData.copyWith(amount: _amountController.text);
+      if (_amountController.text != _maxAmount) _maxAmount = null;
       setState(() {});
     });
     _addressController.addListener(() {
@@ -133,9 +136,10 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
       _sendData = _sendData.copyWith(address: _addressController.text.trim());
       setState(() {});
       if (_recipient != null && _recipient != previous) {
-        _readNetworkCost();
+        if (_isEvm) _readNetworkCost();
         _readRecipient();
       }
+      _updateMaxAmount();
     });
 
     _analyticsService.sendEvent(
@@ -199,7 +203,6 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
         _checkTimeout,
       );
       if (!mounted) return;
-      final isMax = _maxAmount != null && _amountController.text == _maxAmount;
       setState(() {
         _balance = balance;
         _selectedToken = _selectedToken.copyWith(
@@ -209,7 +212,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
           ),
         );
       });
-      if (isMax) _setMaxAmount(_selectedToken.quantity?.numeric);
+      _updateMaxAmount();
     } catch (_) {
       // The review screen checks it again
     }
@@ -278,39 +281,80 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     setState(() => _recipients[recipient] = isValid);
   }
 
-  /// Reads the cost of sending the native token of an EVM network. It doesn't
-  /// depend on the amount, so it isn't read when the amount changes.
+  /// Reads the cost of sending the native token. It doesn't depend on the
+  /// amount, so it isn't read when the amount changes.
   Future<void> _readNetworkCost() async {
-    if (!_isEvm || !_isNative) return;
-    final chainId = _selectedToken.chainId!;
-    final recipient = _recipient;
+    if (!_isNative) return;
+    final recipient = _isEvm ? _recipient : null;
     try {
-      final transaction = Transaction(
-        from: EthereumAddress.fromHex(_senderAddress),
-        // Any address without a contract costs the same
-        to: EthereumAddress.fromHex(recipient ?? '0x${'0' * 40}'),
-        value: EtherAmount.zero(),
-      );
-      final (price, gas) = await (
-        _blockchainService.gasPrice(caip2Chain: chainId),
-        _blockchainService.estimateGas(
-          transaction: transaction.toJson(),
-          caip2Chain: chainId,
-        ),
-      ).wait.timeout(_checkTimeout);
-      final gasPrice = price.standard;
-      if (!mounted || gasPrice == null) return;
+      final cost =
+          await (_isEvm
+                  ? _evmNetworkCost(recipient)
+                  : _solanaBuilder.getMaxCost(sender: _senderAddress))
+              .timeout(_checkTimeout);
+      if (!mounted || cost == null) return;
       // By recipient, so a late answer never replaces the one of another
-      setState(() => _networkCosts[recipient] = gasPrice * gas);
+      setState(() => _networkCosts[recipient] = cost);
+      _updateMaxAmount();
     } catch (_) {
       // The review screen checks it again
     }
   }
 
-  void _setMaxAmount(String? maxAmount) {
-    if (maxAmount == null) return;
-    _maxAmount = maxAmount;
-    _amountController.text = maxAmount;
+  Future<BigInt?> _evmNetworkCost(String? recipient) async {
+    final chainId = _selectedToken.chainId!;
+    final transaction = Transaction(
+      from: EthereumAddress.fromHex(_senderAddress),
+      // Any address without a contract costs the same
+      to: EthereumAddress.fromHex(recipient ?? '0x${'0' * 40}'),
+      value: EtherAmount.zero(),
+    );
+    final (price, gas) = await (
+      _blockchainService.gasPrice(caip2Chain: chainId),
+      _blockchainService.estimateGas(
+        transaction: transaction.toJson(),
+        caip2Chain: chainId,
+      ),
+    ).wait;
+    final gasPrice = price.standard;
+    return gasPrice == null ? null : gasPrice * gas;
+  }
+
+  BigInt? get _networkCost => _networkCosts[_recipient] ?? _networkCosts[null];
+
+  /// What the review screen subtracts from the maximum of the native token.
+  BigInt? get _maxCost {
+    final cost = _networkCost;
+    return cost == null || !_isEvm ? cost : addGasMargin(cost);
+  }
+
+  void _setMaxAmount() {
+    final balance = _selectedToken.quantity?.numeric;
+    if (balance == null) return;
+    final maxAmount = _subtractMaxCost(balance);
+    setState(() => _maxAmount = maxAmount);
+    if (_amountController.text != maxAmount) {
+      _amountController.text = maxAmount;
+    }
+  }
+
+  /// Keeps the amount up to date if it's the one entered by the Max button.
+  void _updateMaxAmount() {
+    if (_maxAmount != null) _setMaxAmount();
+  }
+
+  /// The [balance] without the cost, if the cost is known and there is enough.
+  String _subtractMaxCost(String balance) {
+    final cost = _maxCost;
+    final decimals = _decimals;
+    if (cost == null || decimals == null) return balance;
+    try {
+      final units = SolanaSendBuilder.parseUnits(balance, decimals);
+      if (units <= cost) return balance;
+      return SolanaSendBuilder.formatUnits(units - cost, decimals);
+    } on SolanaSendException {
+      return balance;
+    }
   }
 
   void _setAddress(String address) {
@@ -369,12 +413,14 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     if (balance == null) return null;
     if (amount > balance) return 'Insufficient funds';
 
-    final cost = _networkCosts[_recipient] ?? _networkCosts[null];
-    if (cost == null) return null;
-    // The review screen subtracts the cost from the maximum
+    final cost = _networkCost;
+    final maxCost = _maxCost;
+    if (cost == null || maxCost == null) return null;
+    // The review screen subtracts the cost from the whole balance. On Solana it
+    // checks the other amounts, since they may leave the account empty
     final isEnough = amount == balance
-        ? balance > cost
-        : amount + cost <= balance;
+        ? balance > maxCost
+        : _isSolana || amount + cost <= balance;
     if (isEnough) return null;
     return 'Not enough ${_selectedToken.symbol ?? 'funds'} '
         'for the network cost';
@@ -496,8 +542,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
                       Padding(
                         padding: const EdgeInsets.only(right: 4.0),
                         child: GestureDetector(
-                          onTap: () =>
-                              _setMaxAmount(_selectedToken.quantity?.numeric),
+                          onTap: _setMaxAmount,
                           child: Row(
                             children: [
                               Text(
@@ -581,6 +626,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
                                   sendData: _sendData,
                                   sendTokenData: _selectedToken,
                                   networkTokenData: _networkToken,
+                                  isMaxSend: _maxAmount != null,
                                 ),
                               );
                             },

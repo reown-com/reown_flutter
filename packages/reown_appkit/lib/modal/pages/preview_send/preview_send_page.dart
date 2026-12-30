@@ -14,10 +14,16 @@ class PreviewSendPage extends StatelessWidget {
   final TokenBalance sendTokenData;
   final TokenBalance? networkTokenData;
 
+  /// Whether the user chose to send the maximum. In that case the amount is the
+  /// balance of [sendTokenData] and, for a native token, the current cost is
+  /// subtracted from it. Entering the whole balance has the same result.
+  final bool isMaxSend;
+
   const PreviewSendPage({
     required this.sendData,
     required this.sendTokenData,
     required this.networkTokenData,
+    this.isMaxSend = false,
   }) : super(key: KeyConstants.previewSendPageKey);
 
   String get _namespace =>
@@ -34,7 +40,9 @@ class PreviewSendPage extends StatelessWidget {
     final senderAddress = appKitModal.session!.getAddress(namespace)!;
 
     // The amount is passed as entered, since formatting it could round it
-    final sendValue = sendData.amount!;
+    final sendValue = isMaxSend
+        ? sendTokenData.quantity?.numeric ?? sendData.amount!
+        : sendData.amount!;
 
     if (_namespace == NetworkUtils.solana) {
       final isNative = SolanaSendBuilder.isNativeToken(sendTokenData);

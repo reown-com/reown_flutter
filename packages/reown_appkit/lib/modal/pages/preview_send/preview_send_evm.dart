@@ -24,6 +24,11 @@ import 'package:reown_appkit/modal/constants/style_constants.dart';
 import 'package:reown_appkit/modal/widgets/modal_provider.dart';
 import 'package:reown_appkit/modal/widgets/navigation/navbar.dart';
 
+/// Adds a margin of 10% to the cost of the gas, since it's just an estimation.
+/// It's what is subtracted from the balance to send the maximum.
+BigInt addGasMargin(BigInt gasCost) =>
+    gasCost * BigInt.from(11) ~/ BigInt.from(10);
+
 class PreviewSendEvm extends StatefulWidget {
   const PreviewSendEvm({
     required this.sendData,
@@ -196,6 +201,8 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   void _constructTransaction() {
     final amount = _amount;
     _transaction = _buildTransaction(amount);
+    // Until the cost is known, the amount shown is the one of the first screen
+    if (_isMaxSend && _gasCost == null) return;
     _sendData = _sendData.copyWith(
       amount: SolanaSendBuilder.formatUnits(
         amount,
@@ -236,8 +243,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
       if (!mounted || _isSending) return;
       //
       final gasCost = gasPrice * estimatedGas;
-      // Add a buffer of 10% since this is just an estimation
-      _gasCost = gasCost * BigInt.from(11) ~/ BigInt.from(10);
+      _gasCost = addGasMargin(gasCost);
 
       _constructTransaction();
 

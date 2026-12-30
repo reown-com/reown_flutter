@@ -218,25 +218,15 @@ class SolanaSendBuilder {
     _checkRecipient((await _accounts([to])).single);
 
     final blockhash = await _latestBlockhash();
-    Transaction build(BigInt value) => Transaction.v0(
-      payer: from,
-      recentBlockhash: blockhash,
-      instructions: [
-        SystemProgram.transfer(fromPubkey: from, toPubkey: to, lamports: value),
-      ],
-    );
+    Transaction build(BigInt value) => _transfer(from, to, value, blockhash);
 
     var status = await _rpc(
       () => _connection.simulateTransaction(build(lamports)),
     );
-    final units = BigInt.from(status.unitsConsumed ?? 1);
-    final networkCost = _baseFee + units * _priorityFeePerUnit;
+    final networkCost = _transferCost(status.unitsConsumed);
 
     var value = lamports;
-    if (isMaxSend) {
-      // The network rejects a transfer that leaves less than the minimum
-      value -= networkCost + await _minimumBalance();
-    }
+    if (isMaxSend) value -= await _maxCost(networkCost);
     if (value <= BigInt.zero) {
       throw const SolanaSendException('Insufficient funds');
     }
@@ -255,6 +245,43 @@ class SolanaSendBuilder {
       networkCost: networkCost,
     );
   }
+
+  /// What is subtracted from the balance of [sender] to send the maximum SOL,
+  /// in lamports.
+  Future<BigInt> getMaxCost({required String sender}) async {
+    final from = _parseAddress(sender, 'sender address');
+    final blockhash = await _latestBlockhash();
+    // The cost doesn't depend on the recipient nor on the amount
+    final transaction = _transfer(from, from, BigInt.one, blockhash);
+    final status = await _rpc(
+      () => _connection.simulateTransaction(transaction),
+    );
+    return _maxCost(_transferCost(status.unitsConsumed));
+  }
+
+  static Transaction _transfer(
+    Pubkey from,
+    Pubkey to,
+    BigInt lamports,
+    String blockhash,
+  ) => Transaction.v0(
+    payer: from,
+    recentBlockhash: blockhash,
+    instructions: [
+      SystemProgram.transfer(
+        fromPubkey: from,
+        toPubkey: to,
+        lamports: lamports,
+      ),
+    ],
+  );
+
+  static BigInt _transferCost(int? units) =>
+      _baseFee + BigInt.from(units ?? 1) * _priorityFeePerUnit;
+
+  /// The network rejects a transfer that leaves less than the minimum balance.
+  Future<BigInt> _maxCost(BigInt networkCost) async =>
+      networkCost + await _minimumBalance();
 
   /// The minimum balance of an account without data, in lamports.
   Future<BigInt> _minimumBalance() async => BigInt.from(
