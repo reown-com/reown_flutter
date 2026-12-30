@@ -21,7 +21,8 @@ class SecondaryButton extends StatelessWidget {
     return BaseButton(
       semanticsLabel: 'SecondaryButton',
       size: buttonSize,
-      child: Text(title),
+      // A long title or a large font would be cut off by the fixed height
+      child: FittedBox(fit: BoxFit.scaleDown, child: Text(title)),
       onTap: onTap,
       buttonStyle: ButtonStyle(
         backgroundColor: WidgetStateProperty.resolveWith<Color>(

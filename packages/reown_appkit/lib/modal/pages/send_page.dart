@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +23,7 @@ import 'package:reown_appkit/modal/widgets/icons/rounded_icon.dart';
 import 'package:reown_appkit/modal/widgets/miscellaneous/searchbar.dart';
 import 'package:reown_appkit/modal/widgets/widget_stack/i_widget_stack.dart';
 import 'package:reown_appkit/reown_appkit.dart';
+import 'package:reown_appkit/solana/solana_web3/solana_web3.dart' as solana;
 import 'package:reown_appkit/modal/constants/style_constants.dart';
 import 'package:reown_appkit/modal/widgets/modal_provider.dart';
 import 'package:reown_appkit/modal/widgets/navigation/navbar.dart';
@@ -41,8 +44,50 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
   final _addressController = TextEditingController();
   var _sendData = SendData();
   final _addressFocus = FocusNode();
-  late final TokenBalance _selectedToken;
+
+  /// The token to send, with its current balance once it's read. The one in the
+  /// list of tokens may be outdated.
+  late TokenBalance _selectedToken;
   late final TokenBalance? _networkToken;
+
+  static const _refreshInterval = Duration(seconds: 10);
+  // Shorter than the interval, so that requests don't overlap
+  static const _requestTimeout = Duration(seconds: 4);
+
+  /// The last balance read, in base units of the token.
+  BigInt? _balance;
+
+  /// Cost of sending the native token to each recipient, in base units. The one
+  /// of `null` is the least it can cost, used until the recipient is known.
+  final Map<String?, BigInt> _networkCosts = {};
+
+  /// The amount entered by the Max button.
+  String? _maxAmount;
+  Timer? _refreshTimer;
+  solana.Connection? _solanaConnection;
+
+  String get _namespace =>
+      NamespaceUtils.getNamespaceFromChain(_selectedToken.chainId!);
+  bool get _isEvm => _namespace == 'eip155';
+  bool get _isSolana => _namespace == NetworkUtils.solana;
+
+  bool get _isNative => _isSolana
+      ? SolanaSendBuilder.isNativeToken(_selectedToken)
+      : _selectedToken.address == null;
+
+  /// The decimals of the token, or `null` if they are unknown.
+  int? get _decimals {
+    final decimals = int.tryParse(_selectedToken.quantity?.decimals ?? '');
+    if (decimals != null || !_isNative) return decimals;
+    if (_isSolana) return SolanaSendBuilder.solDecimals;
+    return _isEvm ? 18 : null;
+  }
+
+  /// The address entered, if it's valid.
+  String? get _recipient {
+    final address = _sendData.address ?? '';
+    return _isValidAddress(address) ? address : null;
+  }
 
   @override
   void initState() {
@@ -75,19 +120,133 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
       setState(() {});
     });
     _addressController.addListener(() {
+      final previous = _recipient;
       _sendData = _sendData.copyWith(address: _addressController.text.trim());
       setState(() {});
+      if (_recipient != null && _recipient != previous) _readNetworkCost();
     });
 
     _analyticsService.sendEvent(
       WalletFeatureOpenSend(network: _selectedToken.chainId!),
     );
+
+    if (_isEvm || _isSolana) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _refresh();
+        _refreshTimer = Timer.periodic(_refreshInterval, (_) => _refresh());
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    _solanaConnection?.dispose();
+    _addressFocus.dispose();
+    super.dispose();
+  }
+
+  void _refresh() {
+    _readBalance();
+    _readNetworkCost();
+  }
+
+  String get _senderAddress =>
+      ModalProvider.of(context).instance.session!.getAddress(_namespace)!;
+
+  /// Reads the current balance. If it can't be read the last one is kept, and
+  /// without any the amount isn't compared with it.
+  Future<void> _readBalance() async {
+    final decimals = _decimals;
+    if (decimals == null) return;
+    try {
+      final balance = await (_isEvm ? _evmBalance() : _solanaBalance());
+      if (!mounted) return;
+      final isMax = _maxAmount != null && _amountController.text == _maxAmount;
+      setState(() {
+        _balance = balance;
+        _selectedToken = _selectedToken.copyWith(
+          quantity: Quantity(
+            decimals: '$decimals',
+            numeric: SolanaSendBuilder.formatUnits(balance, decimals),
+          ),
+        );
+      });
+      if (isMax) _setMaxAmount(_selectedToken.quantity?.numeric);
+    } catch (_) {
+      // The review screen checks it again
+    }
+  }
+
+  Future<BigInt> _evmBalance() async {
+    final owner = _senderAddress;
+    final contract = _isNative
+        ? null
+        : NamespaceUtils.getAccount(_selectedToken.address!);
+    // balanceOf(address)
+    final data = '0x70a08231${owner.replaceFirst('0x', '').padLeft(64, '0')}';
+    final response = await _blockchainService
+        .rawCall(
+          chainId: _selectedToken.chainId!,
+          method: contract == null ? 'eth_getBalance' : 'eth_call',
+          params: [
+            contract == null ? owner : {'to': contract, 'data': data},
+            'latest',
+          ],
+        )
+        .timeout(_requestTimeout);
+    return hexToInt(response.result as String);
+  }
+
+  Future<BigInt> _solanaBalance() {
+    final chain = ModalProvider.of(context).instance.selectedChain!;
+    final connection = _solanaConnection ??= solana.Connection(
+      solana.Cluster.https(Uri.parse(chain.extraRpcUrls.first).authority),
+    );
+    return SolanaSendBuilder(
+      connection,
+      rpcTimeout: _requestTimeout,
+    ).getBalance(
+      chainId: _selectedToken.chainId!,
+      owner: _senderAddress,
+      tokenAddress: _isNative ? null : _selectedToken.address ?? '',
+    );
+  }
+
+  /// Reads the cost of sending the native token of an EVM network. It doesn't
+  /// depend on the amount, so it isn't read when the amount changes.
+  Future<void> _readNetworkCost() async {
+    if (!_isEvm || !_isNative) return;
+    final chainId = _selectedToken.chainId!;
+    final recipient = _recipient;
+    try {
+      final transaction = Transaction(
+        from: EthereumAddress.fromHex(_senderAddress),
+        // Any address without a contract costs the same
+        to: EthereumAddress.fromHex(recipient ?? '0x${'0' * 40}'),
+        value: EtherAmount.zero(),
+      );
+      final (price, gas) = await (
+        _blockchainService.gasPrice(caip2Chain: chainId),
+        _blockchainService.estimateGas(
+          transaction: transaction.toJson(),
+          caip2Chain: chainId,
+        ),
+      ).wait.timeout(_requestTimeout);
+      final gasPrice = price.standard;
+      if (!mounted || gasPrice == null) return;
+      // By recipient, so a late answer never replaces the one of another
+      setState(() => _networkCosts[recipient] = gasPrice * gas);
+    } catch (_) {
+      // The review screen checks it again
+    }
   }
 
   void _setMaxAmount(String? maxAmount) {
-    _sendData = _sendData.copyWith(amount: maxAmount);
-    _amountController.text = _sendData.amount!;
-    setState(() {});
+    if (maxAmount == null) return;
+    _maxAmount = maxAmount;
+    _amountController.text = maxAmount;
   }
 
   void _setAddress(String address) {
@@ -124,25 +283,42 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     return _addressController.text.isEmpty;
   }
 
-  bool get _sendButtonEnabled {
-    if (_sendData.amount == null) return false;
-    if (_sendData.amount!.toString().isEmpty) return false;
-    if (!_isValidDecimal(_sendData.amount!)) return false;
+  /// What prevents reviewing the send, or `null` if nothing does.
+  String? get _problem => _amountProblem ?? _addressProblem;
 
-    if (_sendData.address == null) return false;
-    if (_sendData.address!.toString().isEmpty) return false;
-    if (!_isValidAddress(_sendData.address!)) return false;
+  String? get _amountProblem {
+    final text = _sendData.amount ?? '';
+    final isUnfinished = text.endsWith('.') && text.length > 1;
+    if (isUnfinished || !text.contains(RegExp('[1-9]'))) return 'Add amount';
+    if (!_isValidDecimal(text)) return 'Invalid amount';
 
+    final decimals = _decimals;
+    if (decimals == null) return null;
+    final BigInt amount;
     try {
-      final parsedAmount = double.parse(_sendData.amount!);
-      if (parsedAmount <= 0.0) {
-        return false;
-      }
-    } catch (_) {
-      return false;
+      amount = SolanaSendBuilder.parseUnits(text, decimals);
+    } on SolanaSendException {
+      return 'Too many decimals';
     }
 
-    return true;
+    final balance = _balance;
+    if (balance == null) return null;
+    if (amount > balance) return 'Insufficient funds';
+
+    final cost = _networkCosts[_recipient] ?? _networkCosts[null];
+    if (cost == null) return null;
+    // The review screen subtracts the cost from the maximum
+    final isEnough = amount == balance
+        ? balance > cost
+        : amount + cost <= balance;
+    if (isEnough) return null;
+    return 'Not enough ${_selectedToken.symbol ?? 'funds'} '
+        'for the network cost';
+  }
+
+  String? get _addressProblem {
+    if ((_sendData.address ?? '').isEmpty) return 'Add address';
+    return _recipient == null ? 'Invalid address' : null;
   }
 
   @override
@@ -153,6 +329,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     );
     final themeData = ReownAppKitModalTheme.getDataOf(context);
     final themeColors = ReownAppKitModalTheme.colorsOf(context);
+    final problem = _problem;
     final tokenPrice = _selectedToken.price ?? 0.0;
     final sendAmount = _sendData.amount ?? '0.0';
     double sendInFIAT = 0.0;
@@ -327,7 +504,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
                 Expanded(
                   child: SizedBox(
                     height: kListItemHeight,
-                    child: _sendButtonEnabled
+                    child: problem == null
                         ? PrimaryButton(
                             title: 'Review send',
                             onTap: () {
@@ -340,15 +517,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
                               );
                             },
                           )
-                        : SecondaryButton(
-                            title: (_sendData.amount ?? '').isEmpty
-                                ? 'Add amount'
-                                : (_sendData.address ?? '').isEmpty
-                                ? 'Add address'
-                                : _isValidAddress(_sendData.address!)
-                                ? 'Send'
-                                : 'Invalid address',
-                          ),
+                        : SecondaryButton(title: problem),
                   ),
                 ),
                 const SizedBox.square(dimension: 4.0),

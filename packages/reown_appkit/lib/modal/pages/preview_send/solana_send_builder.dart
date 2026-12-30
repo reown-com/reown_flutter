@@ -146,6 +146,28 @@ class SolanaSendBuilder {
     }
   }
 
+  /// The balance that [owner] can send, in base units: SOL, or the token of
+  /// [tokenAddress] in the associated token account.
+  Future<BigInt> getBalance({
+    required String chainId,
+    required String owner,
+    String? tokenAddress,
+  }) async {
+    final pubkey = _parseAddress(owner, 'sender address');
+    if (tokenAddress == null) {
+      return BigInt.from((await _accounts([pubkey])).single?.lamports ?? 0);
+    }
+    final mint = _parseMint(tokenAddress, chainId);
+    final program = _Mint.parse((await _accounts([mint])).single).tokenProgram;
+    final account = Pubkey.findAssociatedTokenAddress(
+      pubkey,
+      mint,
+      tokenProgramId: program,
+    ).pubkey;
+    final info = (await _accounts([account])).single;
+    return _TokenAccount.parse(info, program)?.amount ?? BigInt.zero;
+  }
+
   /// Prepares a SOL transfer. With [isMaxSend], the estimated network cost and
   /// the minimum balance of the sender's account are subtracted from [amount].
   Future<SolanaPreparedSend> prepareNative({

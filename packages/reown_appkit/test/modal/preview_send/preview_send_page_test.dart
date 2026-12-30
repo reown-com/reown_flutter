@@ -206,6 +206,12 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
 
   Completer<void>? balanceBlocker;
 
+  /// The balance of any token, or `null` if it can't be read.
+  BigInt? tokenBalance;
+
+  /// The gas of the transactions to each address, if it's not [gas].
+  final Map<String, Future<BigInt>> gasTo = {};
+
   /// Thrown by the estimations.
   Object? estimateError;
 
@@ -228,6 +234,7 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
     estimated = transaction;
     await estimateBlocker?.future;
     if (estimateError case final error?) throw error;
+    if (gasTo[transaction['to']] case final gas?) return gas;
     // As a node does, with the error of the service
     final value = BigInt.parse(transaction['value'] as String? ?? '0');
     if (nativeBalance case final balance? when value > balance) {
@@ -242,10 +249,22 @@ class _FakeBlockchain extends Fake implements IBlockChainService {
     required String method,
     required List<dynamic> params,
   }) async {
-    expect((chainId, method), (_evmChainId, 'eth_getBalance'));
-    expect(params, [_evmSender, 'latest']);
+    expect(chainId, _evmChainId);
+    final isToken = method == 'eth_call';
+    if (isToken) {
+      expect(params, [
+        {
+          'to': _evmRecipient,
+          'data': '0x70a08231${'0' * 24}${_evmSender.substring(2)}',
+        },
+        'latest',
+      ]);
+    } else {
+      expect(method, 'eth_getBalance');
+      expect(params, [_evmSender, 'latest']);
+    }
     await balanceBlocker?.future;
-    final balance = nativeBalance;
+    final balance = isToken ? tokenBalance : nativeBalance;
     if (balance == null) throw Exception('No connection');
     return JsonRpcResponse(id: 1, result: '0x${balance.toRadixString(16)}');
   }
@@ -587,6 +606,7 @@ void main() {
       await tester.tap(find.byType(PrimaryButton));
       final page = stack.pushed.single as PreviewSendPage;
       expect(page.networkTokenData?.symbol, 'SOL');
+      await close(tester);
     });
 
     for (final amount in ['5.', '.5', '.']) {
@@ -604,6 +624,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text(amount), findsOneWidget);
         expect(find.byType(PrimaryButton), findsNothing);
+        await close(tester);
       });
     }
 
@@ -632,6 +653,7 @@ void main() {
       await tester.tap(find.byType(PrimaryButton));
       final page = stack.pushed.single as PreviewSendPage;
       expect(page.sendData.address, recipient);
+      await close(tester);
     });
 
     testPage(
@@ -912,6 +934,11 @@ void main() {
       tester,
       rpc,
     ) async {
+      rpc.accounts[senderUsdc] = fakeTokenAccount(
+        mint: usdcMint,
+        owner: sender,
+        amount: 1999999,
+      );
       final usdc = _token(
         'USDC',
         address: '$solanaChainId:$usdcMint',
@@ -930,6 +957,7 @@ void main() {
       expect(page.sendData.amount, '1.999999');
       expect(find.text('1.99'), findsOneWidget);
       expect(page.networkTokenData?.symbol, 'SOL');
+      await close(tester);
     });
   });
 
@@ -1708,6 +1736,328 @@ void main() {
     });
   }
 
+  group('Send page', () {
+    BigInt units(String amount, int decimals) =>
+        SolanaSendBuilder.parseUnits(amount, decimals);
+
+    final eth = _token(
+      'ETH',
+      chainId: _evmChainId,
+      decimals: '18',
+      numeric: '2',
+    );
+    final usdc = _token(
+      'USDC',
+      chainId: _evmChainId,
+      address: '$_evmChainId:$_evmRecipient',
+      numeric: '5',
+    );
+    const noGas = 'Not enough ETH for the network cost';
+
+    setUp(() {
+      blockchain
+        ..nativeBalance = units('2', 18)
+        ..tokenBalance = units('5', 6);
+    });
+
+    Future<void> open(WidgetTester tester, TokenBalance token) async {
+      blockchain
+        ..tokensList = [token]
+        ..selectedSendToken = token;
+      await pumpPage(tester, const SendPage(), token.chainId!);
+      await settle(tester);
+    }
+
+    Future<void> enterAmount(WidgetTester tester, String amount) async {
+      await tester.enterText(find.byType(TextFormField).first, amount);
+      await settle(tester);
+    }
+
+    Future<void> enterAddress(WidgetTester tester, String address) async {
+      await tester.enterText(find.byType(TextFormField).last, address);
+      await settle(tester);
+    }
+
+    Future<void> tapMax(WidgetTester tester) async {
+      await tester.tap(find.text(' Max '));
+      await settle(tester);
+    }
+
+    String title(WidgetTester tester) {
+      final primary = find.byType(PrimaryButton);
+      if (primary.evaluate().isNotEmpty) {
+        final button = tester.widget<PrimaryButton>(primary);
+        expect(button.onTap, isNotNull);
+        return button.title;
+      }
+      final button = tester.widget<SecondaryButton>(
+        find.byType(SecondaryButton),
+      );
+      expect(button.onTap, isNull);
+      return button.title;
+    }
+
+    PreviewSendPage reviewed(WidgetTester tester) {
+      sendButton(tester).onTap!();
+      return stack.pushed.last as PreviewSendPage;
+    }
+
+    /// Checks each amount without an address, and then with it.
+    Future<void> expectTitles(
+      WidgetTester tester,
+      Map<String, String> titles,
+      String address,
+    ) async {
+      for (final MapEntry(key: amount, value: problem) in titles.entries) {
+        await enterAmount(tester, amount);
+        final isValid = problem == 'Review send';
+        expect(title(tester), isValid ? 'Add address' : problem);
+      }
+      await enterAddress(tester, address);
+      for (final MapEntry(key: amount, value: problem) in titles.entries) {
+        await enterAmount(tester, amount);
+        expect(title(tester), problem, reason: amount);
+      }
+    }
+
+    testWidgets('checks the amount of an EVM token', (tester) async {
+      // Without funds for the gas, which is a warning of the review screen
+      blockchain.nativeBalance = BigInt.zero;
+      await open(tester, usdc);
+      expect(title(tester), 'Add amount');
+      await expectTitles(tester, {
+        '0': 'Add amount',
+        '0.0000001': 'Too many decimals',
+        '1.0000000': 'Review send',
+        '5.000001': 'Insufficient funds',
+        '4.999999': 'Review send',
+        '5': 'Review send',
+      }, _evmRecipient);
+      expect(blockchain.estimates, 0);
+      await close(tester);
+    });
+
+    testWidgets('checks the network cost of the native token', (tester) async {
+      await open(tester, eth);
+      // It costs 0.000021
+      await expectTitles(tester, {
+        '1': 'Review send',
+        '1.999979': 'Review send',
+        '1.999979000000000001': noGas,
+        '1.9999999': noGas,
+        '2': 'Review send',
+        '2.000000000000000001': 'Insufficient funds',
+        '0.0000000000000000001': 'Too many decimals',
+      }, _evmRecipient);
+      // One without the address and one with it
+      expect(blockchain.estimates, 2);
+      await close(tester);
+    });
+
+    testWidgets('the maximum must be over the network cost', (tester) async {
+      blockchain.nativeBalance = units('0.000021', 18);
+      await open(tester, eth);
+      await tapMax(tester);
+      expect(title(tester), noGas);
+      await close(tester);
+    });
+
+    testWidgets('checks the amount on Solana', (tester) async {
+      await http.runWithClient(() async {
+        await open(tester, _usdc);
+        await expectTitles(tester, {
+          '0.0000001': 'Too many decimals',
+          '100.000001': 'Insufficient funds',
+          '100': 'Review send',
+        }, recipient);
+        await close(tester);
+
+        // The list says 1.5 but there is 1
+        await open(tester, _sol);
+        await expectTitles(tester, {
+          '0.0000000001': 'Too many decimals',
+          '1.000000001': 'Insufficient funds',
+          '1': 'Review send',
+        }, recipient);
+        await tapMax(tester);
+        final page = reviewed(tester);
+        expect(page.sendData.amount, '1');
+        expect(page.sendTokenData.quantity?.numeric, '1');
+        await close(tester);
+      }, () => FakeSolanaRpc.usdc().client);
+    });
+
+    testWidgets('a Solana token without an account has no funds', (
+      tester,
+    ) async {
+      final rpc = FakeSolanaRpc.usdc()..accounts.remove(senderUsdc);
+      await http.runWithClient(() async {
+        await open(tester, _usdc);
+        await enterAmount(tester, '1');
+        expect(title(tester), 'Insufficient funds');
+        await close(tester);
+      }, () => rpc.client);
+    });
+
+    testWidgets('a failed read on Solana lets the user continue', (
+      tester,
+    ) async {
+      final rpc = FakeSolanaRpc.usdc()
+        ..failingMethods.add('getMultipleAccounts');
+      await http.runWithClient(() async {
+        await open(tester, _usdc);
+        await enterAmount(tester, '1000');
+        await enterAddress(tester, recipient);
+        expect(title(tester), 'Review send');
+        await close(tester);
+      }, () => rpc.client);
+    });
+
+    for (final token in [eth, usdc]) {
+      testWidgets('uses the current balance of ${token.symbol}', (
+        tester,
+      ) async {
+        // More than in the list
+        blockchain
+          ..nativeBalance = units('10', 18)
+          ..tokenBalance = units('10', 6);
+        await open(tester, token);
+        await enterAddress(tester, _evmRecipient);
+        await enterAmount(tester, '7');
+        expect(title(tester), 'Review send');
+        await tapMax(tester);
+        expect(reviewed(tester).sendData.amount, '10');
+        await close(tester);
+
+        // Less than in the list
+        blockchain
+          ..nativeBalance = units('1', 18)
+          ..tokenBalance = units('1', 6);
+        await open(tester, token);
+        await enterAddress(tester, _evmRecipient);
+        await enterAmount(tester, '1.5');
+        expect(title(tester), 'Insufficient funds');
+        await tapMax(tester);
+        final page = reviewed(tester);
+        expect(page.sendData.amount, '1');
+        // The review screen subtracts the gas if it's the maximum
+        expect(page.sendTokenData.quantity?.numeric, '1');
+        await close(tester);
+      });
+
+      testWidgets('continues if nothing can be read for ${token.symbol}', (
+        tester,
+      ) async {
+        blockchain
+          ..nativeBalance = null
+          ..tokenBalance = null
+          ..estimateError = Exception('No connection');
+        await open(tester, token);
+        await enterAddress(tester, _evmRecipient);
+        await enterAmount(tester, '1000');
+        expect(title(tester), 'Review send');
+        await tapMax(tester);
+        expect(reviewed(tester).sendData.amount, token.quantity?.numeric);
+        await close(tester);
+      });
+    }
+
+    testWidgets('Max follows a balance read later, other amounts do not', (
+      tester,
+    ) async {
+      for (final isMax in [true, false]) {
+        final blocker = blockchain.balanceBlocker = Completer();
+        blockchain.tokenBalance = units('3', 6);
+        await open(tester, usdc);
+        await enterAddress(tester, _evmRecipient);
+        isMax ? await tapMax(tester) : await enterAmount(tester, '5');
+        expect(title(tester), 'Review send');
+        blocker.complete();
+        await settle(tester);
+        expect(title(tester), isMax ? 'Review send' : 'Insufficient funds');
+        if (isMax) expect(reviewed(tester).sendData.amount, '3');
+        await close(tester);
+      }
+    });
+
+    testWidgets('funds that arrive later enable the button', (tester) async {
+      await open(tester, usdc);
+      await enterAddress(tester, _evmRecipient);
+      await enterAmount(tester, '7');
+      expect(title(tester), 'Insufficient funds');
+      blockchain.tokenBalance = units('8', 6);
+      await tester.pump(const Duration(seconds: 10));
+      await settle(tester);
+      expect(title(tester), 'Review send');
+      await close(tester);
+    });
+
+    testWidgets('unknown decimals do not block', (tester) async {
+      await open(
+        tester,
+        TokenBalance(
+          symbol: 'NEW',
+          chainId: _evmChainId,
+          address: '$_evmChainId:$_evmRecipient',
+        ),
+      );
+      await enterAddress(tester, _evmRecipient);
+      await enterAmount(tester, '0.0000001');
+      expect(title(tester), 'Review send');
+      await tapMax(tester);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('ignores the network cost of a previous address', (
+      tester,
+    ) async {
+      const contract = '0x3333333333333333333333333333333333333333';
+      final late = Completer<BigInt>();
+      blockchain.gasTo[contract] = late.future;
+      await open(tester, eth);
+      await enterAmount(tester, '1.9999');
+      await enterAddress(tester, contract);
+      await enterAddress(tester, _evmRecipient);
+      expect(title(tester), 'Review send');
+
+      late.complete(BigInt.from(1000000));
+      await settle(tester);
+      expect(title(tester), 'Review send');
+      // It's the cost of that address
+      await enterAddress(tester, contract);
+      expect(title(tester), noGas);
+      await close(tester);
+    });
+
+    for (final scale in [1.0, 2.0, 3.0]) {
+      testWidgets('titles fit in a small phone with text x$scale', (
+        tester,
+      ) async {
+        tester.view
+          ..physicalSize = const Size(320, 640)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await pumpPage(
+          tester,
+          MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: const SizedBox(
+              width: 280,
+              height: 48,
+              child: SecondaryButton(title: noGas),
+            ),
+          ),
+          _evmChainId,
+        );
+        final button = tester.getRect(find.byType(SecondaryButton));
+        final text = tester.getRect(find.text(noGas));
+        expect(button.contains(text.topLeft), isTrue);
+        expect(button.contains(text.bottomRight), isTrue);
+      });
+    }
+  });
+
   group('Displayed amounts', () {
     setUp(() {
       blockchain.tokensList = [
@@ -1807,6 +2157,7 @@ void main() {
       tester,
     ) async {
       const balance = '30384.123456';
+      blockchain.tokenBalance = SolanaSendBuilder.parseUnits(balance, 6);
       blockchain.selectedSendToken = _token(
         'USDC',
         chainId: _evmChainId,
@@ -1825,6 +2176,7 @@ void main() {
       await tester.tap(find.byType(PrimaryButton));
       final page = stack.pushed.single as PreviewSendPage;
       expect(page.sendData.amount, balance);
+      await close(tester);
     });
   });
 }
