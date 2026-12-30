@@ -267,6 +267,19 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
     }
   }
 
+  /// Leaving the screen doesn't cancel a request that the wallet already has.
+  void _leave() {
+    if (_isSending) {
+      _toastService.show(
+        ToastMessage(
+          type: ToastType.info,
+          text: 'It may still be sent. Check your wallet before sending again',
+        ),
+      );
+    }
+    _widgetStack.pop();
+  }
+
   @override
   void dispose() {
     _refreshTimer?.cancel();
@@ -281,6 +294,7 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
     final themeData = ReownAppKitModalTheme.getDataOf(context);
     return ModalNavbar(
       title: 'Review send',
+      onBack: _leave,
       divider: false,
       body: Container(
         padding: const EdgeInsets.only(
@@ -353,7 +367,7 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
             ),
             const SizedBox.square(dimension: kPadding16),
             SendButtonRow(
-              onCancel: () => _widgetStack.pop(),
+              onCancel: _leave,
               onSend: _isSendEnabled ? _sendTransaction : null,
               isSending: _isSending,
             ),

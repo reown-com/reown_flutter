@@ -138,7 +138,11 @@ class SendButtonRow extends StatelessWidget {
       children: [
         SizedBox(
           height: kListItemHeight,
-          child: SecondaryButton(title: ' Cancel ', onTap: onCancel),
+          child: SecondaryButton(
+            // A request that the wallet already has can't be cancelled here
+            title: isSending ? ' Close ' : ' Cancel ',
+            onTap: onCancel,
+          ),
         ),
         const SizedBox.square(dimension: kPadding8),
         Expanded(
