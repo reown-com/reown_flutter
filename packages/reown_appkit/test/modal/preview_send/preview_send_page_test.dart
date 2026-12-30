@@ -695,6 +695,71 @@ void main() {
       },
     );
 
+    testPage('a failed update keeps the send ready', FakeSolanaRpc.usdc, (
+      tester,
+      rpc,
+    ) async {
+      await review(tester, token: _usdc, amount: '5');
+      for (final method in ['getMultipleAccounts', 'simulateTransaction']) {
+        // Two failures in a row, then one that works
+        rpc.failingMethods.add(method);
+        for (var i = 0; i < 2; i++) {
+          final requests = rpc.requests.length;
+          await tester.pump(const Duration(seconds: 10));
+          await settle(tester);
+          expect(rpc.requests.length, greaterThan(requests));
+          expect(canSend(tester), isTrue);
+        }
+        rpc.failingMethods.clear();
+        await tester.pump(const Duration(seconds: 10));
+        await settle(tester);
+      }
+      expect(toasts.shown, isEmpty);
+
+      rpc.failingMethods.add('getMultipleAccounts');
+      await tester.pump(const Duration(seconds: 10));
+      await settle(tester);
+      await tapSend(tester);
+      expectTransferChecked(requested().single, amount: 5000000);
+    });
+
+    testPage('blocks the send after 3 failed updates', FakeSolanaRpc.usdc, (
+      tester,
+      rpc,
+    ) async {
+      await review(tester, token: _usdc, amount: '5');
+      rpc.failingMethods.add('getMultipleAccounts');
+      for (var i = 0; i < 3; i++) {
+        expect(canSend(tester), isTrue);
+        await tester.pump(const Duration(seconds: 10));
+        await settle(tester);
+      }
+      expect(canSend(tester), isFalse);
+      expect(toasts.texts(ToastType.error), hasLength(1));
+
+      rpc.failingMethods.clear();
+      await tester.pump(const Duration(seconds: 10));
+      await settle(tester);
+      expect(canSend(tester), isTrue);
+    });
+
+    testPage(
+      'an update that finds a problem blocks the send at once',
+      FakeSolanaRpc.usdc,
+      (tester, rpc) async {
+        await review(tester, token: _usdc, amount: '5');
+        rpc.accounts[senderUsdc] = fakeTokenAccount(
+          mint: usdcMint,
+          owner: sender,
+          amount: 1,
+        );
+        await tester.pump(const Duration(seconds: 10));
+        await settle(tester);
+        expect(canSend(tester), isFalse);
+        expect(toasts.texts(ToastType.error), hasLength(1));
+      },
+    );
+
     testPage('two taps make one request', FakeSolanaRpc.usdc, (
       tester,
       rpc,

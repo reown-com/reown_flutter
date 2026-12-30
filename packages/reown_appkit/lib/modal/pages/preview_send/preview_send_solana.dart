@@ -70,6 +70,11 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
   SolanaPreparedSend? _preparedSend;
   String? _errorMessage;
   bool _isPreparing = false;
+
+  /// Updates in a row that couldn't read the network, and how many of them are
+  /// accepted before the prepared transaction is considered too old.
+  int _failedUpdates = 0;
+  static const _maxFailedUpdates = 2;
   bool _isSending = false;
 
   Timer? _refreshTimer;
@@ -144,12 +149,20 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
       );
       setState(() {
         _preparedSend = preparedSend;
+        _failedUpdates = 0;
         _sendData = _sendData.copyWith(amount: preparedSend.formattedAmount);
         _errorMessage = null;
       });
       _startRefreshTimer();
     } catch (e) {
       if (!mounted || _isSending) return;
+      // The timer tries again, meanwhile the last transaction can be sent
+      if (_preparedSend != null &&
+          e is SolanaSendException &&
+          e.isReadError &&
+          ++_failedUpdates <= _maxFailedUpdates) {
+        return;
+      }
       final message = e is SolanaSendException
           ? e.message
           : 'Couldn\'t prepare the transaction';

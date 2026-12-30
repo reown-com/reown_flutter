@@ -10,12 +10,19 @@ import 'package:reown_appkit/solana/solana_web3/src/programs/token_2022/program.
 
 /// Reason why a send can't be prepared. [message] is meant for the user.
 class SolanaSendException implements Exception {
-  const SolanaSendException(this.message, {this.canRetry = true});
+  const SolanaSendException(
+    this.message, {
+    this.canRetry = true,
+    this.isReadError = false,
+  });
 
   final String message;
 
   /// Whether preparing the same send again later could succeed.
   final bool canRetry;
+
+  /// Whether the network couldn't be read, which says nothing about the send.
+  final bool isReadError;
 
   @override
   String toString() => message;
@@ -466,6 +473,7 @@ class SolanaSendBuilder {
 
   static const _networkError = SolanaSendException(
     'Couldn\'t read the data from the network. Please try again',
+    isReadError: true,
   );
 
   Future<T> _rpc<T>(Future<T> Function() call) async {
