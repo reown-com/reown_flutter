@@ -157,6 +157,8 @@ class ReviewMessageRow extends StatelessWidget {
           child: Text(
             problem ?? 'Review transaction carefully',
             textAlign: TextAlign.center,
+            // Keeps the icon next to a message of several lines
+            textWidthBasis: TextWidthBasis.longestLine,
             style: themeData.textStyles.small400.copyWith(
               color: problem == null
                   ? themeColors.foreground200
