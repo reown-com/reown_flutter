@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get_it/get_it.dart';
 import 'dart:ui' as ui;
 
+import 'package:reown_appkit/modal/constants/key_constants.dart';
 import 'package:reown_appkit/modal/models/send_data.dart';
+import 'package:reown_appkit/modal/pages/preview_send/send_response.dart';
+import 'package:reown_appkit/modal/pages/preview_send/solana_send_builder.dart';
 import 'package:reown_appkit/modal/pages/preview_send/widgets.dart';
 import 'package:reown_appkit/modal/services/analytics_service/i_analytics_service.dart';
 import 'package:reown_appkit/modal/services/analytics_service/models/analytics_event.dart';
@@ -23,7 +25,6 @@ import 'package:reown_appkit/modal/widgets/modal_provider.dart';
 import 'package:reown_appkit/modal/widgets/navigation/navbar.dart';
 
 import 'package:reown_appkit/solana/solana_web3/solana_web3.dart' as solana;
-import 'package:reown_appkit/solana/solana_web3/programs.dart' as programs;
 
 class PreviewSendSolana extends StatefulWidget {
   const PreviewSendSolana({
@@ -51,7 +52,6 @@ class PreviewSendSolana extends StatefulWidget {
 }
 
 class _PreviewSendSolanaState extends State<PreviewSendSolana> {
-  // IBlockChainService get _blockchainService => GetIt.I<IBlockChainService>();
   IAnalyticsService get _analyticsService => GetIt.I<IAnalyticsService>();
   IToastService get _toastService => GetIt.I<IToastService>();
   IWidgetStack get _widgetStack => GetIt.I<IWidgetStack>();
@@ -59,17 +59,27 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
   late final IReownAppKitModal _appKitModal;
   late SendData _sendData;
   late final TokenBalance _sendTokenData;
-  late final TokenBalance? _networkTokenData;
+  late final TokenBalance _nativeTokenData;
   late final String _originalSendValue;
   late final bool _isMaxSend;
+  late final bool _isContractCall;
   late final String _senderAddress;
   late final String _recipientAddress;
 
-  solana.Transaction? _transaction;
-  bool _isSendEnabled = false;
+  solana.Connection? _connection;
+  SolanaPreparedSend? _preparedSend;
+  String? _errorMessage;
+  bool _isPreparing = false;
 
-  double _gasValue = 0.0;
-  Timer? _gasEstimationTimer;
+  /// Updates in a row that couldn't read the network, and how many of them are
+  /// accepted before the prepared transaction is considered too old.
+  int _failedUpdates = 0;
+  static const _maxFailedUpdates = 2;
+  bool _isSending = false;
+
+  Timer? _refreshTimer;
+
+  bool get _isSendEnabled => _preparedSend != null && !_isSending;
 
   void _logger(String m) => _appKitModal.appKit!.core.logger.d(m);
   //
@@ -78,150 +88,122 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
     super.initState();
     _sendData = widget.sendData;
     _sendTokenData = widget.sendTokenData;
-    _networkTokenData = widget.networkTokenData;
     _originalSendValue = widget.originalSendValue;
     _isMaxSend = widget.isMaxSend;
+    _isContractCall = widget.isContractCall;
     _senderAddress = widget.senderAddress;
     _recipientAddress = widget.recipientAddress;
+    // Fees are paid in SOL, whatever token is sent
+    final networkTokenData = widget.networkTokenData;
+    _nativeTokenData =
+        networkTokenData != null &&
+            SolanaSendBuilder.isNativeToken(networkTokenData)
+        ? networkTokenData
+        : TokenBalance(symbol: 'SOL');
     //
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       _appKitModal = ModalProvider.of(context).instance;
-      await _constructTransaction();
-      await _estimateNetworkCost();
+      await _prepareSend();
     });
   }
 
-  Future<void> _reEstimateGas(_) async {
-    await _estimateNetworkCost();
+  SolanaSendBuilder get _sendBuilder {
+    final rpcUrl = _appKitModal.selectedChain!.extraRpcUrls.first;
+    _connection ??= solana.Connection(
+      solana.Cluster.https(Uri.parse(rpcUrl).authority),
+    );
+    return SolanaSendBuilder(_connection!);
   }
 
-  int _getDecimals({required bool nativeToken}) {
-    if (nativeToken) {
-      final decimals = _networkTokenData?.quantity?.decimals ?? '18';
-      return int.parse(decimals);
+  Future<SolanaPreparedSend> _buildSend() {
+    if (_isContractCall) {
+      return _sendBuilder.prepareToken(
+        chainId: _sendTokenData.chainId!,
+        sender: _senderAddress,
+        recipient: _recipientAddress,
+        tokenAddress: _sendTokenData.address ?? '',
+        amount: _originalSendValue,
+        tokenDecimals: int.tryParse(_sendTokenData.quantity?.decimals ?? ''),
+      );
     }
-    final decimals = _sendTokenData.quantity?.decimals ?? '18';
-    return int.parse(decimals);
-  }
-
-  BigInt _valueToBigInt(double value) {
-    final decimals = _getDecimals(nativeToken: false);
-    final factor = BigInt.from(pow(10, decimals));
-    return BigInt.from(value * factor.toDouble());
-  }
-
-  double _valueToDouble(BigInt value) {
-    final decimals = _getDecimals(nativeToken: false);
-    final factor = BigInt.from(pow(10, decimals));
-    return value / factor;
-  }
-
-  Future<solana.Transaction> _contructSolanaTX(double valueToSend) async {
-    // Create a connection to the devnet cluster.
-    final appKitModal = ModalProvider.of(context).instance;
-    final rpcUrl = appKitModal.selectedChain!.extraRpcUrls.first;
-    final cluster = solana.Cluster.https(Uri.parse(rpcUrl).authority);
-    // final cluster = solana.Cluster.devnet;
-    final connection = solana.Connection(cluster);
-
-    // Fetch the latest blockhash.
-    final blockhash = await connection.getLatestBlockhash();
-
-    // Define transfer amount in lamports (1 SOL = 1,000,000,000 lamports)
-    // Amount to send in lamports (0.001 SOL)
-    final lamports = _valueToBigInt(valueToSend);
-
-    // Create the transfer instruction
-    final transferInstruction = programs.SystemProgram.transfer(
-      fromPubkey: solana.Pubkey.fromBase58(_senderAddress),
-      toPubkey: solana.Pubkey.fromBase58(_recipientAddress),
-      lamports: lamports,
+    return _sendBuilder.prepareNative(
+      sender: _senderAddress,
+      recipient: _recipientAddress,
+      amount: _originalSendValue,
+      isMaxSend: _isMaxSend,
     );
-
-    final transactionv0 = solana.Transaction.v0(
-      payer: solana.Pubkey.fromBase58(_senderAddress),
-      recentBlockhash: blockhash.blockhash,
-      instructions: [transferInstruction],
-    );
-
-    return transactionv0;
   }
 
-  Future<void> _constructTransaction() async {
-    final actualValueToSend =
-        _originalSendValue.toDouble() - (_isMaxSend ? _gasValue : 0.0);
-    _sendData = _sendData.copyWith(
-      amount: CoreUtils.formatChainBalance(
-        max(0.000000, actualValueToSend),
-        precision: _getDecimals(nativeToken: false),
-      ),
-    );
-    _transaction = await _contructSolanaTX(actualValueToSend);
-    _logger('[$runtimeType] transaction ${jsonEncode(_transaction?.toJson())}');
-    setState(() {});
-  }
-
-  double get _baseFee => 0.000005;
-
-  final Map<String, int> _urgency = {
-    'low': 10,
-    'med': 100,
-    'high': 500,
-    'vhigh': 1000,
-  };
-
-  Future<void> _estimateNetworkCost() async {
+  /// Builds the transaction and estimates its cost. It never changes the
+  /// transaction nor the state of the button while a request is pending.
+  Future<void> _prepareSend() async {
+    if (_isPreparing || _isSending) return;
+    _isPreparing = true;
     try {
-      // Create a connection to the devnet cluster.
-      final appKitModal = ModalProvider.of(context).instance;
-      final rpcUrl = appKitModal.selectedChain!.extraRpcUrls.first;
-      final cluster = solana.Cluster.https(Uri.parse(rpcUrl).authority);
-      // final cluster = solana.Cluster.devnet;
-      final connection = solana.Connection(cluster);
-      final status = await connection.simulateTransaction(_transaction!);
-      final uc = (status.unitsConsumed ?? 1).toInt();
-      final priorityFee = BigInt.from(uc * _urgency['med']!);
-      final networkCostInLamports = _valueToBigInt(_baseFee) + priorityFee;
-      _gasValue = _valueToDouble(networkCostInLamports);
-
-      await _constructTransaction();
-
-      setState(() => _isSendEnabled = _sendData.amount!.toDouble() > 0.0);
-
-      if (_isSendEnabled) {
-        _gasEstimationTimer ??= Timer.periodic(
-          Duration(seconds: 10),
-          _reEstimateGas,
-        );
-      } else {
-        _toastService.show(
-          ToastMessage(type: ToastType.error, text: 'Insufficient funds'),
-        );
+      final preparedSend = await _buildSend();
+      if (!mounted || _isSending) return;
+      _logger(
+        '[$runtimeType] transaction '
+        '${jsonEncode(preparedSend.transaction.toJson())}',
+      );
+      setState(() {
+        _preparedSend = preparedSend;
+        _failedUpdates = 0;
+        _sendData = _sendData.copyWith(amount: preparedSend.formattedAmount);
+        _errorMessage = null;
+      });
+      _startRefreshTimer();
+    } catch (e) {
+      if (!mounted || _isSending) return;
+      // The timer tries again, meanwhile the last transaction can be sent
+      if (_preparedSend != null &&
+          e is SolanaSendException &&
+          e.isReadError &&
+          ++_failedUpdates <= _maxFailedUpdates) {
+        return;
       }
-    } on ArgumentError catch (e) {
-      _toastService.show(
-        ToastMessage(
-          type: ToastType.error,
-          text: 'Invald ${e.name ?? 'argument'}',
-        ),
-      );
-    } on Exception catch (e) {
-      _toastService.show(
-        ToastMessage(type: ToastType.error, text: e.toString()),
-      );
+      final message = e is SolanaSendException
+          ? e.message
+          : 'Couldn\'t prepare the transaction';
+      if (message != _errorMessage) {
+        _toastService.show(ToastMessage(type: ToastType.error, text: message));
+      }
+      setState(() {
+        _preparedSend = null;
+        _errorMessage = message;
+      });
+      if (e is SolanaSendException && !e.canRetry) {
+        _refreshTimer?.cancel();
+      } else {
+        _startRefreshTimer();
+      }
+    } finally {
+      _isPreparing = false;
     }
   }
 
-  String get _encodedTransaction {
+  void _startRefreshTimer() {
+    _refreshTimer ??= Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _prepareSend(),
+    );
+  }
+
+  /// The Solana methods of the protocol take the transaction in base64.
+  String _encodeTransaction(solana.Transaction transaction) {
     const config = solana.TransactionSerializableConfig(
       verifySignatures: false,
     );
-    final bytes = _transaction!.serialize(config).asUint8List();
-    return base58.encode(bytes);
+    final bytes = transaction.serialize(config).asUint8List();
+    return base64.encode(bytes);
   }
 
   Future<void> _sendTransaction() async {
+    final preparedSend = _preparedSend;
+    if (_isSending || preparedSend == null) return;
+    setState(() => _isSending = true);
+
     final valueToSend = CoreUtils.formatStringBalance(
       _sendData.amount!,
       precision: 3,
@@ -234,24 +216,24 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
       ),
     );
     try {
-      final appKitModal = ModalProvider.of(context).instance;
+      final send = await _sendBuilder.refresh(preparedSend);
+      // The user left the screen before the request was made
+      if (!mounted) return;
 
-      final response = await appKitModal.request(
-        topic: appKitModal.session!.topic,
+      final response = await _appKitModal.request(
+        topic: _appKitModal.session!.topic,
         chainId: _sendTokenData.chainId!,
         request: SessionRequestParams(
           method: 'solana_signAndSendTransaction',
           params: {
-            'transaction': _encodedTransaction,
+            'transaction': _encodeTransaction(send.transaction),
             'pubkey': _senderAddress,
             'feePayer': _senderAddress,
-            ..._transaction!.message.toJson(),
+            ...send.transaction.message.toJson(),
           },
         ),
       );
-      if (response is Map && response.containsKey('errorCode')) {
-        throw Exception('${response['errorMessage']}');
-      }
+      checkSolanaSendResponse(response);
 
       _analyticsService.sendEvent(
         WalletFeatureSendSuccess(
@@ -261,12 +243,9 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
           hash: response.toString(),
         ),
       );
-    } on ArgumentError catch (e) {
+    } catch (e) {
       _toastService.show(
-        ToastMessage(
-          type: ToastType.error,
-          text: 'Invald ${e.name ?? 'argument'}',
-        ),
+        ToastMessage(type: ToastType.error, text: sendErrorMessage(e)),
       );
       _analyticsService.sendEvent(
         WalletFeatureSendError(
@@ -275,36 +254,24 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
           sendAmount: valueToSend,
         ),
       );
-    } on Exception catch (e) {
-      _toastService.show(
-        ToastMessage(
-          type: ToastType.error,
-          text: e.toString().replaceFirst('Exception: ', ''),
-        ),
-      );
-      _analyticsService.sendEvent(
-        WalletFeatureSendError(
-          network: _sendTokenData.chainId!,
-          sendToken: _sendTokenData.symbol!,
-          sendAmount: valueToSend,
-        ),
-      );
-    } on ReownSignError catch (e) {
-      _toastService.show(ToastMessage(type: ToastType.error, text: e.message));
-      _analyticsService.sendEvent(
-        WalletFeatureSendError(
-          network: _sendTokenData.chainId!,
-          sendToken: _sendTokenData.symbol!,
-          sendAmount: valueToSend,
-        ),
-      );
+      if (mounted) setState(() => _isSending = false);
+      return;
+    }
+
+    _toastService.show(
+      ToastMessage(type: ToastType.success, text: 'Send success'),
+    );
+    // The modal may have been closed in the meantime
+    if (_widgetStack.containsKey(KeyConstants.walletFeaturesPage)) {
+      _widgetStack.popUntil(KeyConstants.walletFeaturesPage);
     }
   }
 
   @override
   void dispose() {
-    _gasEstimationTimer?.cancel();
-    _gasEstimationTimer = null;
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+    _connection?.dispose();
     super.dispose();
   }
 
@@ -329,6 +296,8 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
               sendTokenData: _sendTokenData,
               sendData: _sendData,
               originalSendValue: _originalSendValue,
+              // Exact amount, without rounding
+              displayAmount: _isContractCall ? _sendData.amount : null,
             ),
             const SizedBox.square(dimension: kPadding6),
             Padding(
@@ -346,11 +315,13 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
             ),
             ReceiveRow(sendData: _sendData),
             const SizedBox.square(dimension: kPadding16),
-            if (_transaction != null)
+            if (_preparedSend case final preparedSend?)
               DetailsRow(
-                nativeTokenData: _networkTokenData ?? _sendTokenData,
+                nativeTokenData: _nativeTokenData,
                 sendData: _sendData,
-                requiredGasInTokens: _gasValue,
+                requiredGasInTokens: solana.lamportsToSol(
+                  preparedSend.networkCost,
+                ),
               ),
             const SizedBox.square(dimension: kPadding16),
             Center(
@@ -370,7 +341,8 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
                       alignment: ui.PlaceholderAlignment.middle,
                     ),
                     TextSpan(
-                      text: ' Review transaction carefully',
+                      text:
+                          ' ${_errorMessage ?? 'Review transaction carefully'}',
                       style: themeData.textStyles.small400.copyWith(
                         color: themeColors.foreground200,
                       ),

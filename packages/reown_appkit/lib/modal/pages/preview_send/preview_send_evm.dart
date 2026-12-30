@@ -9,6 +9,7 @@ import 'package:reown_appkit/modal/constants/key_constants.dart';
 import 'dart:ui' as ui;
 
 import 'package:reown_appkit/modal/models/send_data.dart';
+import 'package:reown_appkit/modal/pages/preview_send/send_response.dart';
 import 'package:reown_appkit/modal/pages/preview_send/widgets.dart';
 import 'package:reown_appkit/modal/services/analytics_service/i_analytics_service.dart';
 import 'package:reown_appkit/modal/services/analytics_service/models/analytics_event.dart';
@@ -67,6 +68,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
 
   Transaction? _transaction;
   bool _isSendEnabled = false;
+  bool _isSending = false;
 
   double _gasValue = 0.0;
   Timer? _gasEstimationTimer;
@@ -94,6 +96,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   }
 
   Future<void> _reEstimateGas(_) async {
+    if (_isSending) return;
     await _estimateNetworkCost();
   }
 
@@ -128,7 +131,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
       _transaction = Transaction(
         from: EthereumAddress.fromHex(_senderAddress),
         to: EthereumAddress.fromHex(contractAddress),
-        data: utf8.encode(
+        data: hexToBytes(
           constructCallData(
             _recipientAddress,
             _valueToBigInt(actualValueToSend),
@@ -163,7 +166,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
         transaction: _isContractCall
             ? _transaction!
                   .copyWith(
-                    data: utf8.encode(
+                    data: hexToBytes(
                       constructCallData(
                         _recipientAddress,
                         _valueToBigInt(_originalSendValue.toDouble()),
@@ -182,6 +185,8 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
                   .toJson(),
         caip2Chain: chainId,
       );
+      // Don't change the transaction while a request is pending
+      if (!mounted || _isSending) return;
       //
       final decimals = BigInt.from(10).pow(_getDecimals(nativeToken: true));
       _gasValue = (standardGasPrice * estimatedGas) / decimals;
@@ -206,6 +211,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
         );
       }
     } on ArgumentError catch (e) {
+      if (!mounted || _isSending) return;
       _toastService.show(
         ToastMessage(
           type: ToastType.error,
@@ -213,10 +219,12 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
         ),
       );
     } on Exception catch (e) {
+      if (!mounted || _isSending) return;
       _toastService.show(
         ToastMessage(type: ToastType.error, text: e.toString()),
       );
     } on JsonRpcError catch (e) {
+      if (!mounted || _isSending) return;
       _toastService.show(
         ToastMessage(
           type: ToastType.error,
@@ -227,6 +235,10 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
   }
 
   Future<void> _sendTransaction() async {
+    if (_isSending) return;
+    setState(() => _isSending = true);
+
+    var isSent = false;
     final valueToSend = CoreUtils.formatStringBalance(
       _sendData.amount!,
       precision: 3,
@@ -248,6 +260,8 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
           params: [_transaction!.toJson()],
         ),
       );
+      checkSendResponse(response);
+      isSent = true;
       _analyticsService.sendEvent(
         WalletFeatureSendSuccess(
           network: _sendTokenData.chainId!,
@@ -276,7 +290,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
       );
     } on Exception catch (e) {
       _toastService.show(
-        ToastMessage(type: ToastType.error, text: e.toString()),
+        ToastMessage(type: ToastType.error, text: sendErrorMessage(e)),
       );
       _analyticsService.sendEvent(
         WalletFeatureSendError(
@@ -296,6 +310,10 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
           sendAmount: valueToSend,
         ),
       );
+    } finally {
+      if (!isSent && mounted) {
+        setState(() => _isSending = false);
+      }
     }
   }
 
@@ -380,7 +398,7 @@ class _PreviewSendEvmState extends State<PreviewSendEvm> {
             const SizedBox.square(dimension: kPadding16),
             SendButtonRow(
               onCancel: () => _widgetStack.pop(),
-              onSend: _isSendEnabled ? _sendTransaction : null,
+              onSend: _isSendEnabled && !_isSending ? _sendTransaction : null,
             ),
             const SizedBox.square(dimension: kPadding12),
           ],

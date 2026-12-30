@@ -16,10 +16,14 @@ class SendRow extends StatelessWidget {
     required this.sendTokenData,
     required this.sendData,
     required this.originalSendValue,
+    this.displayAmount,
   });
   final TokenBalance sendTokenData;
   final SendData sendData;
   final String originalSendValue;
+
+  /// Shown as is instead of [originalSendValue] if provided.
+  final String? displayAmount;
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +62,7 @@ class SendRow extends StatelessWidget {
             chainInfo: appKitModal.selectedChain,
             iconUrl: sendTokenData.iconUrl,
             title:
-                '${CoreUtils.formatStringBalance(originalSendValue, precision: 8)} ${sendTokenData.symbol} ',
+                '${displayAmount ?? CoreUtils.formatStringBalance(originalSendValue, precision: 8)} ${sendTokenData.symbol} ',
             iconOnRight: true,
             onTap: () {},
           ),
@@ -160,10 +164,12 @@ class DetailsRow extends StatefulWidget {
 class _DetailsRowState extends State<DetailsRow> {
   bool _feesInTokens = false;
 
-  String _formattedFee(double unformatted) {
-    if (_feesInTokens) {
+  String _formattedFee() {
+    final price = widget.nativeTokenData.price;
+    if (_feesInTokens || price == null) {
       return '${CoreUtils.formatChainBalance(widget.requiredGasInTokens, precision: 8)} ${widget.nativeTokenData.symbol}';
     }
+    final unformatted = widget.requiredGasInTokens * price;
     final formatted = unformatted.toStringAsFixed(2);
     if (double.parse(formatted) < 0.01) {
       return '< \$0.01';
@@ -209,9 +215,7 @@ class _DetailsRowState extends State<DetailsRow> {
             trailing: Padding(
               padding: const EdgeInsets.only(right: 8.0),
               child: Text(
-                _formattedFee(
-                  (widget.requiredGasInTokens * widget.nativeTokenData.price!),
-                ),
+                _formattedFee(),
                 style: themeData.textStyles.small400.copyWith(
                   color: themeColors.foreground100,
                 ),
