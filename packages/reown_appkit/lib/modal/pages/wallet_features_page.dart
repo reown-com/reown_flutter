@@ -160,8 +160,10 @@ class _SmartAccountViewState extends State<_SmartAccountView> {
         address: address,
         caip2Chain: chainId,
       );
+      if (!mounted) return;
       setState(() {});
     } catch (e) {
+      if (!mounted) return;
       _tokens = [];
       setState(() {});
     }

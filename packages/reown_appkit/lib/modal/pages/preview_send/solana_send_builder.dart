@@ -21,6 +21,11 @@ class SolanaSendException implements Exception {
   String toString() => message;
 }
 
+/// The recipient isn't an address that can receive the funds.
+class SolanaRecipientException extends SolanaSendException {
+  const SolanaRecipientException(super.message) : super(canRetry: false);
+}
+
 /// A transaction ready to be sent to the wallet.
 class SolanaPreparedSend {
   const SolanaPreparedSend({
@@ -146,6 +151,59 @@ class SolanaSendBuilder {
     }
   }
 
+  /// The balance that [owner] can send, in base units: SOL, or the token of
+  /// [tokenAddress] in the associated token account.
+  Future<BigInt> getBalance({
+    required String chainId,
+    required String owner,
+    String? tokenAddress,
+  }) async {
+    final pubkey = _parseAddress(owner, 'sender address');
+    if (tokenAddress == null) {
+      return BigInt.from((await _accounts([pubkey])).single?.lamports ?? 0);
+    }
+    final account = await _tokenAccount(
+      mint: _parseMint(tokenAddress, chainId),
+      owner: pubkey,
+    );
+    return account?.amount ?? BigInt.zero;
+  }
+
+  /// Throws a [SolanaRecipientException] if [recipient] can't receive SOL, or
+  /// the token of [tokenAddress].
+  Future<void> checkRecipient({
+    required String chainId,
+    required String recipient,
+    String? tokenAddress,
+  }) async {
+    final to = _parseAddress(recipient, 'recipient address');
+    _checkRecipient((await _accounts([to])).single);
+    if (tokenAddress == null || Pubkey.isOnCurve(to.toBytes())) return;
+    final account = await _tokenAccount(
+      mint: _parseMint(tokenAddress, chainId),
+      owner: to,
+    );
+    if (account == null) throw _notWallet;
+  }
+
+  /// The associated token account of [owner], or `null` if it doesn't exist.
+  Future<_TokenAccount?> _tokenAccount({
+    required Pubkey mint,
+    required Pubkey owner,
+  }) async {
+    final program = _Mint.parse((await _accounts([mint])).single).tokenProgram;
+    final account = Pubkey.findAssociatedTokenAddress(
+      owner,
+      mint,
+      tokenProgramId: program,
+    ).pubkey;
+    return _TokenAccount.parse((await _accounts([account])).single, program);
+  }
+
+  static const _notWallet = SolanaRecipientException(
+    'The recipient is not a wallet address',
+  );
+
   /// Prepares a SOL transfer. With [isMaxSend], the estimated network cost and
   /// the minimum balance of the sender's account are subtracted from [amount].
   Future<SolanaPreparedSend> prepareNative({
@@ -160,25 +218,15 @@ class SolanaSendBuilder {
     _checkRecipient((await _accounts([to])).single);
 
     final blockhash = await _latestBlockhash();
-    Transaction build(BigInt value) => Transaction.v0(
-      payer: from,
-      recentBlockhash: blockhash,
-      instructions: [
-        SystemProgram.transfer(fromPubkey: from, toPubkey: to, lamports: value),
-      ],
-    );
+    Transaction build(BigInt value) => _transfer(from, to, value, blockhash);
 
     var status = await _rpc(
       () => _connection.simulateTransaction(build(lamports)),
     );
-    final units = BigInt.from(status.unitsConsumed ?? 1);
-    final networkCost = _baseFee + units * _priorityFeePerUnit;
+    final networkCost = _transferCost(status.unitsConsumed);
 
     var value = lamports;
-    if (isMaxSend) {
-      // The network rejects a transfer that leaves less than the minimum
-      value -= networkCost + await _minimumBalance();
-    }
+    if (isMaxSend) value -= await _maxCost(networkCost);
     if (value <= BigInt.zero) {
       throw const SolanaSendException('Insufficient funds');
     }
@@ -197,6 +245,43 @@ class SolanaSendBuilder {
       networkCost: networkCost,
     );
   }
+
+  /// What is subtracted from the balance of [sender] to send the maximum SOL,
+  /// in lamports.
+  Future<BigInt> getMaxCost({required String sender}) async {
+    final from = _parseAddress(sender, 'sender address');
+    final blockhash = await _latestBlockhash();
+    // The cost doesn't depend on the recipient nor on the amount
+    final transaction = _transfer(from, from, BigInt.one, blockhash);
+    final status = await _rpc(
+      () => _connection.simulateTransaction(transaction),
+    );
+    return _maxCost(_transferCost(status.unitsConsumed));
+  }
+
+  static Transaction _transfer(
+    Pubkey from,
+    Pubkey to,
+    BigInt lamports,
+    String blockhash,
+  ) => Transaction.v0(
+    payer: from,
+    recentBlockhash: blockhash,
+    instructions: [
+      SystemProgram.transfer(
+        fromPubkey: from,
+        toPubkey: to,
+        lamports: lamports,
+      ),
+    ],
+  );
+
+  static BigInt _transferCost(int? units) =>
+      _baseFee + BigInt.from(units ?? 1) * _priorityFeePerUnit;
+
+  /// The network rejects a transfer that leaves less than the minimum balance.
+  Future<BigInt> _maxCost(BigInt networkCost) async =>
+      networkCost + await _minimumBalance();
 
   /// The minimum balance of an account without data, in lamports.
   Future<BigInt> _minimumBalance() async => BigInt.from(
@@ -303,10 +388,7 @@ class SolanaSendBuilder {
       if (!Pubkey.isOnCurve(to.toBytes())) {
         // Nobody may be able to move the tokens out of a new account owned by
         // a program address.
-        throw const SolanaSendException(
-          'The recipient is not a wallet address',
-          canRetry: false,
-        );
+        throw _notWallet;
       }
       if (mintInfo.freezesNewAccounts) {
         throw const SolanaSendException(
@@ -437,18 +519,12 @@ class SolanaSendBuilder {
   static void _checkRecipient(AccountInfo? recipient) {
     if (recipient == null) return;
     if (_isTokenProgram(recipient.owner)) {
-      throw const SolanaSendException(
+      throw const SolanaRecipientException(
         'The recipient is a token or a token account. '
         'Use a wallet address instead',
-        canRetry: false,
       );
     }
-    if (recipient.executable) {
-      throw const SolanaSendException(
-        'The recipient is not a wallet address',
-        canRetry: false,
-      );
-    }
+    if (recipient.executable) throw _notWallet;
   }
 
   static bool _isTokenProgram(String owner) =>

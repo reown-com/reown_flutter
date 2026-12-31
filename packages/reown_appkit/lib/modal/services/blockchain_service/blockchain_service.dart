@@ -34,6 +34,10 @@ class BlockChainService implements IBlockChainService {
   };
 
   List<TokenBalance>? _tokensList;
+
+  /// Identifies the last request of tokens, the only one that changes the list.
+  int _tokensRequest = 0;
+
   @override
   List<TokenBalance>? get tokensList => _tokensList;
 
@@ -90,6 +94,7 @@ class BlockChainService implements IBlockChainService {
     required String address,
     String? caip2Chain,
   }) async {
+    final request = ++_tokensRequest;
     try {
       final queryParams = {
         'currency': 'usd',
@@ -106,12 +111,13 @@ class BlockChainService implements IBlockChainService {
         errorContext: 'getTokenBalance',
       );
 
-      _tokensList = (balances['balances'] as List)
+      final tokens = (balances['balances'] as List)
           .map((e) => TokenBalance.fromJson(e))
           .toList();
-      return _tokensList!;
+      if (request == _tokensRequest) _tokensList = tokens;
+      return tokens;
     } catch (e) {
-      _tokensList = [];
+      if (request == _tokensRequest) _tokensList = [];
       rethrow;
     }
   }

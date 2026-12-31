@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get_it/get_it.dart';
-import 'dart:ui' as ui;
 
 import 'package:reown_appkit/modal/constants/key_constants.dart';
 import 'package:reown_appkit/modal/models/send_data.dart';
@@ -18,7 +17,7 @@ import 'package:reown_appkit/modal/services/toast_service/i_toast_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/models/toast_message.dart';
 import 'package:reown_appkit/modal/utils/core_utils.dart';
 import 'package:reown_appkit/modal/utils/display_amount.dart';
-import 'package:reown_appkit/modal/widgets/icons/rounded_icon.dart';
+import 'package:reown_appkit/modal/utils/network_tokens.dart';
 import 'package:reown_appkit/modal/widgets/widget_stack/i_widget_stack.dart';
 import 'package:reown_appkit/reown_appkit.dart' hide TransactionExtension;
 import 'package:reown_appkit/modal/constants/style_constants.dart';
@@ -105,7 +104,7 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
   }
 
   SolanaSendBuilder get _sendBuilder {
-    final rpcUrl = _appKitModal.selectedChain!.extraRpcUrls.first;
+    final rpcUrl = _appKitModal.networkOf(_sendTokenData)!.extraRpcUrls.first;
     _connection ??= solana.Connection(
       solana.Cluster.https(Uri.parse(rpcUrl).authority),
     );
@@ -207,6 +206,9 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
       final send = await _sendBuilder.refresh(preparedSend);
       // The user left the screen before the request was made
       if (!mounted) return;
+      if (!_appKitModal.isInSelectedNetwork(_sendTokenData)) {
+        throw const SolanaSendException(networkChangedMessage);
+      }
 
       final response = await _appKitModal.request(
         topic: _appKitModal.session!.topic,
@@ -266,7 +268,6 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
   @override
   Widget build(BuildContext context) {
     final themeColors = ReownAppKitModalTheme.colorsOf(context);
-    final themeData = ReownAppKitModalTheme.getDataOf(context);
     return ModalNavbar(
       title: 'Review send',
       divider: false,
@@ -278,67 +279,55 @@ class _PreviewSendSolanaState extends State<PreviewSendSolana> {
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SendRow(
-              sendTokenData: _sendTokenData,
-              sendData: _sendData,
-              displayAmount: DisplayAmount.exact(_sendData.amount),
-            ),
-            const SizedBox.square(dimension: kPadding6),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: kPadding8),
-              child: SvgPicture.asset(
-                colorFilter: ColorFilter.mode(
-                  themeColors.foreground200,
-                  BlendMode.srcIn,
-                ),
-                'lib/modal/assets/icons/arrow_down.svg',
-                package: 'reown_appkit',
-                width: 14.0,
-                height: 14.0,
-              ),
-            ),
-            ReceiveRow(sendData: _sendData),
-            const SizedBox.square(dimension: kPadding16),
-            if (_preparedSend case final preparedSend?)
-              DetailsRow(
-                nativeTokenData: _nativeTokenData,
-                sendData: _sendData,
-                requiredGasInTokens: solana.lamportsToSol(
-                  preparedSend.networkCost,
-                ),
-              ),
-            const SizedBox.square(dimension: kPadding16),
-            Center(
-              child: RichText(
-                textAlign: TextAlign.center,
-                text: TextSpan(
+            // The message and the buttons are always visible
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    WidgetSpan(
-                      child: RoundedIcon(
-                        assetPath: 'lib/modal/assets/icons/warning.svg',
-                        assetColor: themeColors.foreground250,
-                        circleColor: Colors.transparent,
-                        borderColor: Colors.transparent,
-                        padding: 0.0,
-                        size: 14.0,
-                      ),
-                      alignment: ui.PlaceholderAlignment.middle,
+                    SendRow(
+                      sendTokenData: _sendTokenData,
+                      sendData: _sendData,
+                      displayAmount: DisplayAmount.exact(_sendData.amount),
                     ),
-                    TextSpan(
-                      text:
-                          ' ${_errorMessage ?? 'Review transaction carefully'}',
-                      style: themeData.textStyles.small400.copyWith(
-                        color: themeColors.foreground200,
+                    const SizedBox.square(dimension: kPadding6),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: kPadding8,
+                      ),
+                      child: SvgPicture.asset(
+                        colorFilter: ColorFilter.mode(
+                          themeColors.foreground200,
+                          BlendMode.srcIn,
+                        ),
+                        'lib/modal/assets/icons/arrow_down.svg',
+                        package: 'reown_appkit',
+                        width: 14.0,
+                        height: 14.0,
                       ),
                     ),
+                    ReceiveRow(sendData: _sendData),
+                    const SizedBox.square(dimension: kPadding16),
+                    if (_preparedSend case final preparedSend?)
+                      DetailsRow(
+                        sendTokenData: _sendTokenData,
+                        nativeTokenData: _nativeTokenData,
+                        sendData: _sendData,
+                        requiredGasInTokens: solana.lamportsToSol(
+                          preparedSend.networkCost,
+                        ),
+                      ),
                   ],
                 ),
               ),
             ),
             const SizedBox.square(dimension: kPadding16),
-            SendButtonRow(
+            ReviewActions(
+              sendTokenData: _sendTokenData,
+              problem: _errorMessage,
+              isSending: _isSending,
               onCancel: () => _widgetStack.pop(),
               onSend: _isSendEnabled ? _sendTransaction : null,
             ),
