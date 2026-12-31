@@ -156,34 +156,6 @@ class PhantomHelper {
     );
   }
 
-  /// Generate an URL with given [transaction] to signAndSend it with Phantom Wallet.
-  Uri buildSignAndSendTransactionUri({
-    required String transaction,
-    Uint8List? nonce,
-  }) {
-    final requestNonce = nonce ?? _core.crypto.getUtils().randomBytes(24);
-
-    final payload = {
-      'session': _sessionToken,
-      'transaction': base58.encode(
-        Uint8List.fromList(base64.decode(transaction)),
-      ),
-    };
-    final encryptedPayload = encryptPayload(payload, requestNonce);
-
-    return Uri(
-      scheme: _scheme,
-      host: _host,
-      path: '/ul/v1/signAndSendTransaction',
-      queryParameters: {
-        'redirect_link': '$_redirectLink?phantomRequest=signAndSendTransaction',
-        'dapp_encryption_public_key': dappPublicKey,
-        'nonce': base58.encode(requestNonce),
-        'payload': base58.encode(encryptedPayload!),
-      },
-    );
-  }
-
   /// Generate an URL with given [transaction] to sign it with Phantom Wallet.
   Uri buildSignTransactionUri({required String transaction, Uint8List? nonce}) {
     final requestNonce = nonce ?? _core.crypto.getUtils().randomBytes(24);

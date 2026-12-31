@@ -20,6 +20,7 @@ import 'package:reown_appkit/modal/services/toast_service/i_toast_service.dart';
 import 'package:reown_appkit/modal/services/toast_service/models/toast_message.dart';
 import 'package:reown_appkit/modal/widgets/buttons/network_button.dart';
 import 'package:reown_appkit/modal/widgets/modal_provider.dart';
+import 'package:reown_appkit/modal/widgets/navigation/navbar_action_button.dart';
 import 'package:reown_appkit/modal/widgets/widget_stack/i_widget_stack.dart';
 import 'package:reown_appkit/reown_appkit.dart' hide Transaction;
 import 'package:reown_appkit/solana/solana_web3/solana_web3.dart'
@@ -155,6 +156,11 @@ class _FakeWidgetStack extends Fake
 
   @override
   bool containsKey(Key key) => key == KeyConstants.walletFeaturesPage;
+
+  int pops = 0;
+
+  @override
+  void pop() => pops++;
 
   @override
   void popUntil(Key key) => poppedUntil.add(key);
@@ -864,6 +870,69 @@ void main() {
         expect(canSend(tester), isTrue);
       });
     }
+
+    testPage('shows that it\'s sending', FakeSolanaRpc.usdc, (
+      tester,
+      rpc,
+    ) async {
+      await review(tester, token: _usdc, amount: '5');
+      expect(sendButton(tester).title, 'Send');
+      await tapSend(tester);
+      expect(sendButton(tester).title, 'Sending...');
+
+      modal.answer.complete(null);
+      await settle(tester);
+      expect(sendButton(tester).title, 'Send');
+    });
+
+    for (final leaveButton in [' Close ', 'back']) {
+      testPage(
+        '$leaveButton doesn\'t look like a cancellation while it\'s '
+        'sending',
+        FakeSolanaRpc.usdc,
+        (tester, rpc) async {
+          await review(tester, token: _usdc, amount: '5');
+          expect(find.text(' Cancel '), findsOneWidget);
+          await tapSend(tester);
+          expect(find.text(' Cancel '), findsNothing);
+
+          await tester.tap(
+            leaveButton == 'back'
+                ? find.byType(NavbarActionButton).first
+                : find.text(leaveButton),
+          );
+          await settle(tester);
+          expect(stack.pops, 1);
+          expect(toasts.texts(ToastType.info).single, contains('Check your'));
+        },
+      );
+    }
+
+    testPage('Cancel leaves without a warning', FakeSolanaRpc.usdc, (
+      tester,
+      rpc,
+    ) async {
+      await review(tester, token: _usdc, amount: '5');
+      await tester.tap(find.text(' Cancel '));
+      await settle(tester);
+      expect(stack.pops, 1);
+      expect(toasts.shown, isEmpty);
+    });
+
+    testPage(
+      'doesn\'t close other screens if the user left',
+      FakeSolanaRpc.usdc,
+      (tester, rpc) async {
+        await review(tester, token: _usdc, amount: '5');
+        await tapSend(tester);
+        await close(tester);
+
+        modal.answer.complete({'signature': 'signature'});
+        await settle(tester);
+        expect(toasts.texts(ToastType.success), ['Send success']);
+        expect(stack.poppedUntil, isEmpty);
+      },
+    );
 
     testPage('no request is made without a new blockhash', FakeSolanaRpc.usdc, (
       tester,

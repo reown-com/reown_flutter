@@ -123,9 +123,14 @@ class ReceiveRow extends StatelessWidget {
 }
 
 class SendButtonRow extends StatelessWidget {
-  const SendButtonRow({required this.onCancel, required this.onSend});
+  const SendButtonRow({
+    required this.onCancel,
+    required this.onSend,
+    this.isSending = false,
+  });
   final VoidCallback onCancel;
   final VoidCallback? onSend;
+  final bool isSending;
 
   @override
   Widget build(BuildContext context) {
@@ -133,13 +138,20 @@ class SendButtonRow extends StatelessWidget {
       children: [
         SizedBox(
           height: kListItemHeight,
-          child: SecondaryButton(title: ' Cancel ', onTap: onCancel),
+          child: SecondaryButton(
+            // A request that the wallet already has can't be cancelled here
+            title: isSending ? ' Close ' : ' Cancel ',
+            onTap: onCancel,
+          ),
         ),
         const SizedBox.square(dimension: kPadding8),
         Expanded(
           child: SizedBox(
             height: kListItemHeight,
-            child: PrimaryButton(title: 'Send', onTap: onSend),
+            child: PrimaryButton(
+              title: isSending ? 'Sending...' : 'Send',
+              onTap: onSend,
+            ),
           ),
         ),
       ],

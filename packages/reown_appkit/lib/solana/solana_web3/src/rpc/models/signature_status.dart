@@ -28,7 +28,7 @@ class SignatureStatus extends Serializable {
   /// An error if transaction failed, null if transaction succeeded.
   ///
   /// TODO: Change type to match https://github.com/solana-labs/solana/blob/c0c60386544ec9a9ec7119229f37386d9f070523/sdk/src/transaction/error.rs#L13
-  final Map<String, dynamic>? err;
+  final dynamic err;
 
   /// The confirmationStatus associated with the transaction, null if no confirmationStatus is present.
   final Commitment? confirmationStatus;
