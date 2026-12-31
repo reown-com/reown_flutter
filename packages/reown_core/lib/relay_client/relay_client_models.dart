@@ -31,6 +31,11 @@ class MessageEvent extends EventArgs {
   String? attestation;
   TransportType transportType;
 
+  /// Set by the subscriber that processes a link mode message. Completes with
+  /// whether the message was processed: only then is it recorded, and ignored
+  /// if it arrives again.
+  Future<bool>? processed;
+
   MessageEvent(
     this.topic,
     this.message,
